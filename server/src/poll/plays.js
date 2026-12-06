@@ -82,6 +82,18 @@ export async function pollGame(eventId, week, playerIndex, sport = 'nfl', opts =
       .eq('week', week).in('k', ['qbhit', 'pd']).like('game_id', `%\\_${awayT}\\_${homeT}`).limit(1);
     confirmed = (nv ?? []).length > 0;
   }
+  // …but the offense stands down only when there IS a live offense to stand
+  // (v0.741.1, #1446). The true-up corrects passes, rushes and catches in place
+  // and never invents a game the live feed lacked; when ESPN refused the worker
+  // from Dec 1, Thursday's game got its nightly QB hits first and no live
+  // offense at all, so each rule waited on the other and Blake Corum's 19-107
+  // was never written. No live offense rows for this game → write them.
+  let offenseTrued = false;
+  if (confirmed) {
+    const { data: off } = await db().from('live_play').select('id')
+      .eq('week', week).eq('game_id', eventId).in('k', [...TRUED_OFFENSE]).limit(1);
+    offenseTrued = (off ?? []).length > 0;
+  }
   const rows = [];
   for (const [slug, plays] of Object.entries(pbp)) {
     for (const p of plays) {
@@ -90,7 +102,7 @@ export async function pollGame(eventId, week, playerIndex, sport = 'nfl', opts =
       // books cover a game its passes, rushes and catches are corrected in
       // place (trueup.js trueupOffense); a later re-poll must neither put the
       // live reading back nor sweep the corrected rows away as stale.
-      if (confirmed && TRUED_OFFENSE.has(p.k)) continue;
+      if (offenseTrued && TRUED_OFFENSE.has(p.k)) continue;
       rows.push({
         week, game_id: eventId, player_slug: slug,
         c: p.c, t: p.t ?? null, pid: p.pid ?? null,
@@ -111,7 +123,7 @@ export async function pollGame(eventId, week, playerIndex, sport = 'nfl', opts =
   const byKey = new Map();
   for (const r of rows) byKey.set(`${r.pid}|${r.player_slug}|${r.k}`, r);
   const uniq = [...byKey.values()];
-  await writeGamePlays(week, eventId, uniq, confirmed ? TRUED_OFFENSE : null);
+  await writeGamePlays(week, eventId, uniq, offenseTrued ? TRUED_OFFENSE : null);
   // MIXED LEAGUES (0372): a college game's college-player rows also land in
   // the NFL week that holds its kickoff, so a mixed league's week N scores
   // them by slug and week like everyone else. c- slugs only: the adapter's
