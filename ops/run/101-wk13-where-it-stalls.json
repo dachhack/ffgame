@@ -1,0 +1,5 @@
+{
+  "mode": "query",
+  "file": "scripts/db/wk13-where-it-stalls.sql",
+  "why": "Follows ops 100 (issue #1446). Week 13 has no ESPN feed rows at all and Kickoff League has no matchup state, though the worker code is unchanged since Nov 18 and week 12 fed normally. Read only: how far a week-13 tick gets (slate, scoreboard feed, matchups and locks, newest writes per table). Seats, not names."
+}
