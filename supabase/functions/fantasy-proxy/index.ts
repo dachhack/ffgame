@@ -24,7 +24,13 @@ const json = (o: unknown, status = 200) =>
 // Hosts this proxy is allowed to reach. MFL league calls 302-redirect from the
 // api host to a per-league server (www##.myfantasyleague.com), which Deno's fetch
 // follows — so the whole myfantasyleague.com domain is allowed.
+//
+// ESPN's public JSON hosts (v0.741.0, #1446): the Fly worker relays its ESPN
+// reads through here once ESPN answers it 403. Public scoreboard/summary data,
+// GETs only, same as the rest — no ESPN credential is held or attached.
+const ESPN_PUBLIC = new Set(['site.api.espn.com', 'site.web.api.espn.com', 'sports.core.api.espn.com', 'content.core.api.espn.com']);
 const isAllowed = (host: string) =>
+  ESPN_PUBLIC.has(host) ||
   host === 'www.fleaflicker.com' ||
   host === 'myfantasyleague.com' ||
   host.endsWith('.myfantasyleague.com');
