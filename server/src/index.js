@@ -870,7 +870,14 @@ async function tickContext(ctx, season) {
   return games;
 }
 
+// WHERE A STUCK TICK IS (v0.740.4, #1446). The guard below skips a firing
+// while the previous tick runs, which is right for a slow tick and silent for
+// a hung one: week 13 never locked and stored no plays while every firing
+// logged the same bare "tick skipped". tickStep names the context (or the
+// sweeps after them) the running tick is in, so the skip says where it hangs.
+let tickStep = 'start';
 async function tick() {
+  tickStep = 'contexts';
   const season = config.season;
   const contexts = (await activeContexts(season)).map((c) => ({
     ...c, tag: c.boardWeek != null ? `bowl ${c.espnWeek}` : c.sport === 'college' ? `cfb ${c.espnWeek}` : c.seasonType === PRESEASON ? `pre ${c.espnWeek}` : `wk ${c.espnWeek}`,
@@ -884,12 +891,14 @@ async function tick() {
   // index and the ESPN budget, and a tick has seconds of headroom.
   const seen = [];
   for (const c of contexts) {
+    tickStep = c.tag;
     try { const games = await tickContext(c, season); if (games) seen.push(...games); }
     catch (e) { log(`[${c.tag}] tick error`, e.message); }
   }
 
   // ADMIN REPORT REQUESTS (0277) are swept every tick, whatever the week is
   // doing, and the week Sleeper just rolled off gets closed (v0.393.3).
+  tickStep = 'sweeps';
   const reg = nflContexts.find((c) => c.seasonType === REGULAR_SEASON);
   const cfb = contexts.find((c) => c.sport === 'college');
   if (cfb) {
@@ -1142,10 +1151,14 @@ async function main() {
   // play injections and resolves against the shared engine store, which is how
   // the 8/15 Saturday windows resolved to zeros while their plays sat in the
   // database. A tick that's still running simply absorbs the next firing.
-  let ticking = false;
+  let ticking = false, tickStartedAt = 0;
   const guardedTick = async () => {
-    if (ticking) { log('tick skipped — previous tick still running'); return; }
-    ticking = true;
+    if (ticking) {
+      const mins = Math.round((Date.now() - tickStartedAt) / 60e3);
+      log(`tick skipped — previous tick still running (${mins}m, in ${tickStep})`);
+      return;
+    }
+    ticking = true; tickStartedAt = Date.now();
     try { await tick(); } catch (e) { log('tick error', e.message); } finally { ticking = false; }
   };
   await guardedTick();
