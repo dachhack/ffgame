@@ -1,0 +1,5 @@
+{
+  "mode": "query",
+  "file": "scripts/db/wk13-after-relay.sql",
+  "why": "Follows the ESPN relay (v0.741.0, #1450) for issue #1446. Read only: did Thursday's KC at LAR game land, does Blake Corum have his week 13 line, are Sunday's games feeding, did week 13 matchups lock, and what Kickoff League published for him. Seats, not names."
+}
