@@ -1,0 +1,5 @@
+{
+  "mode": "query",
+  "file": "scripts/db/wk13-after-offense-fix.sql",
+  "why": "Follows v0.741.1 (#1452) for issue #1446: the re-poll now writes Thursday's offense. Read only: Blake Corum's week 13 rows and Kickoff League's slot score for him, plus the week's feed rows per game. Seats, not names."
+}
