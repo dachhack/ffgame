@@ -1,0 +1,5 @@
+{
+  "mode": "query",
+  "file": "scripts/db/wk13-corum-zero.sql",
+  "why": "Issue #1446 (Kickoff League): Blake Corum scored 0 for week 13. ESPN has him at 19-107 rushing, 2-3 receiving on Thursday (KC at LAR, event 401873096), and Drip's own parser credits all 21 touches from that summary. Read only: worker heartbeat, week 13 feed rows per game, Corum's stored rows, and the slot rows Kickoff League published for him. Seats, not names."
+}
