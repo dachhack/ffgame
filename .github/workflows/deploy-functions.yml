@@ -76,9 +76,9 @@ jobs:
             # send-invite is admin-only → keep JWT verification on; the demo
             # proxies stay anonymous (--no-verify-jwt).
             if [ "$fn" = "send-invite" ]; then
-              supabase functions deploy "$fn" --project-ref "${{ github.event.inputs.project_ref }}"
+              supabase functions deploy "$fn" --project-ref "${{ github.event.inputs.project_ref }}" --yes
             else
-              supabase functions deploy "$fn" --project-ref "${{ github.event.inputs.project_ref }}" --no-verify-jwt
+              supabase functions deploy "$fn" --project-ref "${{ github.event.inputs.project_ref }}" --no-verify-jwt --yes
             fi
           done
           echo "done."
