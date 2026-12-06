@@ -8,6 +8,7 @@
 // Run: `node src/index.js` (needs server/.env with the Supabase service key).
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
+import './espnRelay.js';   // v0.741.0 (#1446): ESPN 403s the worker; relay through fantasy-proxy
 import { getState } from './sleeper.js';
 import { buildPlayerIndex } from './playerIndex.js';
 import { getGames, gamesToPollFrom, slateFromGames, espnCurrentWeek } from './poll/scoreboard.js';
