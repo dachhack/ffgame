@@ -33,11 +33,10 @@
 //   3. nothing: the row is written with a null slug, keeping its value and
 //      its id so a later index can claim it, and the bake still answers.
 import { db } from '../supabase.js';
+import { statheadDataUrl, olderThanHeld } from '../statheadData.js';
 import { normName } from '../../../packages/core/src/data/players.ts';
 
-const SH_BASE = process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead';
-const SH_REF = process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd';
-const file = (p) => `${SH_BASE}/${SH_REF}/public/data/${p}`;
+const file = (p) => statheadDataUrl(p);
 
 /** Positions the rescale applies to. Everything else — kickers, and the
  *  rookie picks — keeps its raw KTC value, per the upstream's rule. */
@@ -121,6 +120,8 @@ export async function sweepDynasty(playerIndex, log = () => {}) {
     ]);
   } catch (e) { log('dynasty', e.message); return { rows: 0, error: e.message }; }
 
+  const held = await olderThanHeld('dyn_board', snap?.generatedAt);   // never backwards (v0.742.0)
+  if (held) return { rows: 0, skipped: `values ${snap.generatedAt} are older than the ones held (${held})` };
   const rows = dynRows(ktc, snap, xwalk, playerIndex);
   if (!rows.length) return { rows: 0, skipped: 'nothing valued' };
   const stamp = snap?.generatedAt ?? null;

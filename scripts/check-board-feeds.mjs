@@ -7,6 +7,7 @@
 // `get_dynasty_values`; rescaling the published KTC board ourselves must land
 // on the same numbers, or the automation has quietly forked the market.
 import { rescaledValue, dynRows } from '../server/src/poll/dynasty.js';
+import { statheadDataUrl } from '../server/src/statheadData.js';
 import { seasonRows, statheadFeed } from '../server/src/poll/projections.js';
 import { DYN_2026, DYN_AS_OF } from '../packages/core/src/data/dyn2026.ts';
 import { PROJ_2026_SID } from '../packages/core/src/data/proj2026.ts';
@@ -14,11 +15,9 @@ import { PROJ_2026_SID } from '../packages/core/src/data/proj2026.ts';
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) fails++; };
 
-const RAW = process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead';
-const REF = process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd';
 const ua = { headers: { accept: 'application/json', 'user-agent': process.env.AUDIT_UA || 'curl/8.5.0' } };
 const get = async (p) => {
-  const res = await fetch(`${RAW}/${REF}/public/data/${p}`, ua);
+  const res = await fetch(statheadDataUrl(p), ua);
   if (!res.ok) throw new Error(`${p} ${res.status}`);
   return res.json();
 };
