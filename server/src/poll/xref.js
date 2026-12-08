@@ -16,11 +16,9 @@
 // weeks after a draft, which is exactly the case the roster fallback in the
 // upstream file already handles.
 import { db } from '../supabase.js';
+import { statheadDataUrl } from '../statheadData.js';
 
-const XREF_URL = () =>
-  `${process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead'}`
-  + `/${process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd'}`
-  + '/public/data/player-crosswalk.json';
+const XREF_URL = () => statheadDataUrl('player-crosswalk.json');
 
 /** The rows worth publishing, in the shape upsert_player_xref wants. */
 export function xrefRows(feed, season) {

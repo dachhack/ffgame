@@ -25,10 +25,9 @@
 // with a null slug rather than guessed at by name — the board is keyed by the
 // source's id, so the next index refresh can still claim it.
 import { db } from '../supabase.js';
+import { statheadDataUrl, olderThanHeld } from '../statheadData.js';
 
-const SH_BASE = process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead';
-const SH_REF = process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd';
-const adpUrl = (season) => `${SH_BASE}/${SH_REF}/public/data/sleeper-adp-${season}.json`;
+const adpUrl = (season) => statheadDataUrl(`sleeper-adp-${season}.json`);
 
 /** The feed's rows in the shape upsert_adp_board wants. A player with no
  *  redraft price at all is skipped — the dynasty-only rows are 2,000 of the
@@ -74,6 +73,8 @@ export async function sweepAdp(season, playerIndex, log = () => {}) {
     feed = await res.json();
   } catch (e) { log('adp', e.message); return { rows: 0, error: e.message }; }
 
+  const held = await olderThanHeld('adp_board', feed?.fetchedAt);   // never backwards (v0.742.0)
+  if (held) return { rows: 0, skipped: `board ${feed.fetchedAt} is older than the one held (${held})` };
   const rows = adpRows(feed, playerIndex);
   if (!rows.length) return { rows: 0, skipped: 'nothing priced' };
   let wrote = 0;

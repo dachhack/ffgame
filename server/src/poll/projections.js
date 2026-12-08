@@ -30,6 +30,7 @@
 // the athlete id (league_pool.espn_id, 0066). Names drift between sources,
 // ids do not, and the one thing worse than no projection is somebody else's.
 import { db } from '../supabase.js';
+import { statheadDataUrl, olderThanHeld } from '../statheadData.js';
 import { setLiveProjRate } from '../../../packages/core/src/engine/projScoring.ts';
 import { TeamMap } from '../../../packages/core/src/data/teamCodes.ts';
 
@@ -37,11 +38,8 @@ import { TeamMap } from '../../../packages/core/src/data/teamCodes.ts';
 // The same file the `stathead` Python client reads (public/data/weekly-
 // projections-<season>.json). Plain HTTPS, no key, no vendor SDK in the
 // worker — which is why this could replace ESPN without asking anybody for
-// an API. Both halves of the URL are env-overridable so a pinned ref can be
-// used for a reproducible run.
-const SH_BASE = process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead';
-const SH_REF = process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd';
-const shUrl = (season) => `${SH_BASE}/${SH_REF}/public/data/weekly-projections-${season}.json`;
+// an API. Read from stathead.app since v0.742.0 (statheadData.js says why).
+const shUrl = (season) => statheadDataUrl(`weekly-projections-${season}.json`);
 
 // One fetch serves every week in a sweep (and the next sweep inside the TTL):
 // the file carries all 18 weeks for all ~845 players, so pulling it per week
@@ -53,6 +51,10 @@ export async function statheadFeed(season) {
   const res = await fetch(shUrl(season), { headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`stathead weekly ${res.status}`);
   const feed = await res.json();
+  // Never backwards (v0.742.0): a feed older than the board Drip holds is
+  // refused here, so every reader of it (weeks, season board, def-vs-pos) skips.
+  const held = await olderThanHeld('proj_board', feed?.baseGeneratedAt ?? feed?.generatedAt);
+  if (held) throw new Error(`stathead weekly ${feed?.baseGeneratedAt ?? feed?.generatedAt} is older than the board held (${held}) — kept`);
   shCache = { season: String(season), at: Date.now(), feed };
   return feed;
 }
