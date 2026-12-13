@@ -1,0 +1,5 @@
+{
+  "mode": "query",
+  "file": "scripts/db/wk14-lineup-locked-early.sql",
+  "why": "Week 14, ~55 minutes before the 18:00 UTC games: the founder can't swap Gibbs for Vaki (both DET) in one classic league or Vaki for Marvin Harrison in another; the app says locked. Read only: the two leagues' week 14 matchups, the lock state and stored kickoff of every pick naming those players, the seats' roster legality, and the week 14 slate Drip holds. Seats as numbers."
+}
