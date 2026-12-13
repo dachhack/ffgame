@@ -849,6 +849,11 @@ async function main() {
         argv.push('set-lineup', `--league=${need('league')}`, `--team=${need('team')}`, `--add=${need('add')}`, `--out=${need('out')}`);
         if (req.week != null) argv.push(`--week=${req.week}`);
         if (req.dry) argv.push('--dry');
+      } else if (req.mode === 'set-window-pick') {
+        // v0.742.1: one Drip-window pick for a seat, after its window locked, at the founder's word. `confirm: "SET"`.
+        if (req.confirm !== 'SET') throw new Error('set-window-pick needs "confirm": "SET" — this writes a member\'s locked pick');
+        argv.push('set-window-pick', `--league=${need('league')}`, `--seat=${need('seat')}`, `--week=${need('week')}`, `--window=${need('window')}`,
+          `--slot=${need('slot')}`, `--out=${need('out')}`, `--add=${need('add')}`, `--metric=${need('metric')}`);
       } else if (req.mode === 'salary-audit') {
         // v0.666.0: read-only — is the week's board priced right.
         argv.push('salary-audit', need('week'));
@@ -1051,6 +1056,36 @@ async function main() {
       const { error } = await db().from('sealed_pick').upsert(payload, { onConflict: 'matchup_id,app_user_id,game_window,roster_slot' });
       if (error) throw new Error(error.message);
       console.log('set-lineup: written');
+      break;
+    }
+    case 'set-window-pick': {
+      // ▶ ONE DRIP-WINDOW PICK, AFTER ITS LOCK (v0.742.1). Founder, week 14,
+      //   minutes after the early window sealed: "Can you just make the manual
+      //   changes and set the metric to rush yards." Replaces `out` with `add`
+      //   in one seat's (window, slot) row and sets its metric. The row keeps
+      //   locked/revealed_at as they are. It refuses unless the row holds `out`
+      //   now, and unless `add` is in no other row of that seat's week.
+      //   node src/cli.js set-window-pick --league=<uuid> --seat=<n> --week=<n> --window=<w> --slot=<s> --out=<slug> --add=<slug> --metric=<id>
+      const { db } = await import('./supabase.js');
+      const opt = (k) => (args.find((a) => a.startsWith(`--${k}=`)) ?? '').slice(k.length + 3) || null;
+      const [league, seatN, weekN, win, slot, out, add, metric] = ['league', 'seat', 'week', 'window', 'slot', 'out', 'add', 'metric'].map(opt);
+      if (!league || !seatN || !weekN || !win || slot == null || !out || !add || !metric) throw new Error('set-window-pick: every flag is required');
+      const { data: mem } = await db().from('league_membership').select('app_user_id').eq('league_id', league).eq('sleeper_roster_id', Number(seatN)).maybeSingle();
+      if (!mem?.app_user_id) throw new Error(`seat ${seatN} has no account`);
+      const { data: m } = await db().from('matchup').select('id,status').eq('league_id', league).eq('week', Number(weekN))
+        .or(`home_roster_id.eq.${seatN},away_roster_id.eq.${seatN}`).maybeSingle();
+      if (!m) throw new Error(`seat ${seatN} has no week ${weekN} matchup`);
+      if (m.status === 'final') throw new Error('that week is final');
+      const { data: rows } = await db().from('sealed_pick').select('id,game_window,roster_slot,player_slug,metric_id,locked')
+        .eq('matchup_id', m.id).eq('app_user_id', mem.app_user_id);
+      const row = (rows ?? []).find((r) => r.game_window === win && String(r.roster_slot) === String(slot));
+      if (!row) throw new Error(`no ${win}/${slot} pick for seat ${seatN}`);
+      if (row.player_slug !== out) throw new Error(`${win}/${slot} holds ${row.player_slug}, not ${out} — nothing written`);
+      if ((rows ?? []).some((r) => r.player_slug === add)) throw new Error(`${add} is already in seat ${seatN}'s week — nothing written`);
+      console.log(`set-window-pick: week ${weekN} seat ${seatN} ${win}/${slot}: ${out} (${row.metric_id}) → ${add} (${metric}), locked=${row.locked}`);
+      const { error } = await db().from('sealed_pick').update({ player_slug: add, metric_id: metric, updated_at: new Date().toISOString() }).eq('id', row.id);
+      if (error) throw new Error(error.message);
+      console.log('set-window-pick: written');
       break;
     }
     case 'salary-audit': {
