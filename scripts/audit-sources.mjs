@@ -25,14 +25,13 @@
 // so in the output, because a name join is the thing this repo keeps
 // getting bitten by.
 import { PROJ_2026, PROJ_2026_SID } from '../packages/core/src/data/proj2026.ts';
+import { statheadDataUrl } from '../server/src/statheadData.js';
 import { ADP_BY_SID, ADP_AS_OF } from '../packages/core/src/data/adp2026.ts';
 import { DYN_AS_OF, DYN_BY_SID } from '../packages/core/src/data/dyn2026.ts';
 import { statheadFeed } from '../server/src/poll/projections.js';
 
 const SEASON = Number(process.env.SEASON || 2026);
-const RAW = process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead';
-const REF = process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd';
-const shFile = (p) => `${RAW}/${REF}/public/data/${p}`;
+const shFile = (p) => statheadDataUrl(p);
 
 // Some proxies 403 a bare `fetch` of site.api.espn.com (no user-agent). The
 // worker never sees this, but an audit that silently skips a source is worse

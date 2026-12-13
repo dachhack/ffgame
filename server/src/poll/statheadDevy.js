@@ -11,7 +11,8 @@
 // season; StatHead refreshes profiles on Sundays) and loaded in chunks under
 // one as_of, then finish_stathead_devy swaps it in — or refuses a short read
 // and keeps last week's board.
-const URL = process.env.STATHEAD_DEVY_URL || 'https://dachhack.github.io/stathead/data/devy-rankings.json';
+import { statheadDataUrl, olderThanHeld } from '../statheadData.js';
+const URL = process.env.STATHEAD_DEVY_URL || statheadDataUrl('devy-rankings.json');   // stathead.app since v0.742.0
 const CHUNK = 800;   // 0406: rows carry a ~1 KB card each now
 
 /** 0406: what the player card shows — StatHead's own numbers for him, as
@@ -52,7 +53,12 @@ export function statheadDevyRows(json) {
 async function getBoard() {
   const res = await fetch(URL);
   if (!res.ok) throw new Error(`stathead devy board ${res.status}`);
-  return res.json();
+  const board = await res.json();
+  // Never backwards (v0.742.0): stathead_devy.as_of is when the last board was
+  // LOADED, so a board built before then is that one or older — keep what is held.
+  const held = await olderThanHeld('stathead_devy', board?.generatedAt, 'as_of');
+  if (held) throw new Error(`stathead devy board ${board.generatedAt} is older than the one loaded ${held} — kept`);
+  return board;
 }
 
 /** Load the board into stathead_devy. Returns finish_stathead_devy's answer. */

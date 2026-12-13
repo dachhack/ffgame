@@ -7,15 +7,14 @@
 // that stopped resolving, or a board that quietly disagrees with the bake it
 // replaced by more than a market ever should.
 import { adpRows } from '../server/src/poll/adp.js';
+import { statheadDataUrl } from '../server/src/statheadData.js';
 import { ADP_BY_SID, ADP_AS_OF } from '../packages/core/src/data/adp2026.ts';
 
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) fails++; };
 
 const SEASON = Number(process.env.SEASON || 2026);
-const RAW = process.env.STATHEAD_RAW || 'https://raw.githubusercontent.com/dachhack/stathead';
-const REF = process.env.STATHEAD_REF || 'claude/nfl-fantasy-workbench-6D1yd';
-const res = await fetch(`${RAW}/${REF}/public/data/sleeper-adp-${SEASON}.json`,
+const res = await fetch(statheadDataUrl(`sleeper-adp-${SEASON}.json`),
   { headers: { accept: 'application/json', 'user-agent': process.env.AUDIT_UA || 'curl/8.5.0' } });
 ok(res.ok, `the board answers (${res.status})`);
 const feed = await res.json();
