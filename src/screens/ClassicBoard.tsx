@@ -38,6 +38,8 @@ import {
   nativeRosters, loadLiveInjuries, ensureTeamByes, byeTag, playoffState,
   vampireState, feedingBell, bittenNotice, type VampireState,
 } from '@drip/core/data/liveApi';
+import type { PlayoffState } from '@drip/core/data/liveApi';
+import { playoffTagFor, lastWeekFor } from '@drip/core/data/playoffTag';
 import { boardStashSets, boardHeldBy, heldNow, boardOffRoster } from '@drip/core/data/copies';
 import { PlayerImg, PosPill, InjuryNow, useIsMobile, usePullRefresh, NoGameScreen, Sheet } from '../app/ui';
 import { VampirePanel } from './VampirePanel';
@@ -669,6 +671,8 @@ export function ClassicBoard({ userId, leagueId, rosterId, onBack, hideBack, swi
   // The last regular-season week: the playoff start minus one. Read from the
   // league rather than assumed, because 14 is a default and not a rule.
   const [lastRegWeek, setLastRegWeek] = useState<number | null>(null);
+  /** The bracket (v0.744.0): labels a playoff game and lets the stepper reach it. */
+  const [playoffs, setPlayoffs] = useState<PlayoffState | null>(null);
   // The live injury report is a MODULE cache React cannot see; this is the
   // re-render signal, same shape as flagsVer above.
   const [injuryVer, setInjuryVer] = useState(0);
@@ -793,8 +797,11 @@ export function ClassicBoard({ userId, leagueId, rosterId, onBack, hideBack, swi
         ensureTeamByes().then((ok) => { if (ok) setInjuryVer((v) => v + 1); }).catch(() => {});
         // The last regular-season week — the playoff start minus one — so the
         // week stepper knows where the season ends.
+        // v0.744.0: …or later, to this seat's last bracket / consolation game.
         playoffState(r.leagueId).then((ps) => {
-          if (ps?.playoff_start_week) setLastRegWeek(Math.max(1, ps.playoff_start_week - 1));
+          setPlayoffs(ps ?? null);
+          const last = lastWeekFor(ps, r.rosterId);
+          if (last != null) setLastRegWeek(last);
         }).catch(() => {});
         // 🧪 LIVE TEST → the REHEARSAL strip may offer the worker-driven sim here.
         leagueTestLiveAt(r.leagueId).then(setTestLive).catch(() => setTestLive(null));
@@ -2114,6 +2121,18 @@ export function ClassicBoard({ userId, leagueId, rosterId, onBack, hideBack, swi
       )}
       {ros && matchup && testLive != null && <SimStrip leagueId={ros.leagueId} week={matchup.week} onChanged={() => setSimVer((v) => v + 1)} />}
 
+      {/* 🏆 A PLAYOFF GAME SAYS SO (v0.744.0, founder) — the round, or that it
+          plays for final ranking, above the scoreboard. */}
+      {(() => {
+        const tag = byeWeek == null && matchup ? playoffTagFor(playoffs, matchup.id) : null;
+        if (!tag) return null;
+        return (
+          <div className="mono" style={{ marginTop: 10, border: `1px solid ${tag.title_track ? 'var(--you)' : 'var(--bd)'}`, borderRadius: 6, padding: '7px 10px', textAlign: 'center' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', color: tag.title_track ? 'var(--you)' : 'var(--dim)' }}>{tag.title}</div>
+            <div style={{ fontSize: 9.5, color: 'var(--faint)', marginTop: 2 }}>{tag.sub}</div>
+          </div>
+        );
+      })()}
       {/* ── SCOREBOARD (v0.228.0) ──────────────────────────────────────────
           Live score big, projected final under it, and a win bar that reads
           the projections rather than the raw margin — 12 up with eight to
