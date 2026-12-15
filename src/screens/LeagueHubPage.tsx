@@ -10,6 +10,7 @@
 // home already holds — a cold-loadable #/hub/:id route can come later.
 //
 // (Not to be confused with screens/LeagueHub.tsx, the demo-era portfolio.)
+import { showBracket, playoffWeeks } from '@drip/core/data/bracketPlan';
 import { LadderCard } from './LadderPanel';
 import { TiersCard } from './LeagueTiersPanel';
 import { Ev, track } from '@drip/core/analytics';
@@ -22,7 +23,7 @@ import { NotifPrefsCard } from './NativeLeague';
 import {
   myMatchup, defaultOpenWeek, matchupTeams, leagueNote, leagueSignals, nativeRosters, leaguePool, playoffState, leagueGameMode, leagueContracts, chatMembers,
   leaveLeague, friendlyError, leagueTypeLine, vampireState, feedingBell, guillotineState,
-  leagueWeekScoreboard, leagueStandings, leagueWriteApi,
+  leagueWeekScoreboard, leagueStandings, leagueWriteApi, leagueDefaultSeeds,
   type Enrollment, type LiveMatchup, type TeamInfo, type VampireState, type StandingsRow, type PlayoffState,
 } from '@drip/core/data/liveApi';
 import { ShotgunWeddingCard } from './ShotgunWeddingCard';
@@ -42,10 +43,62 @@ const linkBtn: React.CSSProperties = { background: 'none', border: 'none', fontS
 // same rule: the stamped final where there is one, the sum of the worker's
 // published windows where there is not, and a dash where nothing has been
 // published rather than a manufactured 0–0.
+/** The bracket for a playoff week with no games yet (v0.745.0, founder) — the
+ *  app's BracketPlanCard: the whole bracket, this week's round lit; the real
+ *  one once built, else the bracket if the season ended today. */
+function HubBracketPlan({ ps, defaultSeeds, week, myRoster }: { ps: PlayoffState; defaultSeeds: number[] | null; week: number; myRoster: number | null }) {
+  const nameOf = (rid: number) => ps.standings.find((s) => s.roster_id === rid)?.team ?? `Roster ${rid}`;
+  const b = showBracket(ps, defaultSeeds, nameOf);
+  if (!b) return <div className="mono" style={{ fontSize: 10.5, color: 'var(--faint)' }}>Playoffs — the bracket shows here once the seeds are known.</div>;
+  const side = (x: { rid: number | null; text: string }, won: boolean) => (
+    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: won || (x.rid != null && x.rid === myRoster) ? 700 : 400,
+      color: x.rid != null && x.rid === myRoster ? 'var(--you)' : x.rid == null ? 'var(--faint)' : 'var(--text)' }}>{x.text}</div>
+  );
+  return (
+    <div className="mono" style={{ border: '1px solid var(--bd)', borderRadius: 8, padding: '10px 12px' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.12em', color: b.real ? 'var(--you)' : 'var(--dim)' }}>{b.real ? 'PLAYOFF BRACKET' : 'PROJECTED BRACKET'}</div>
+      {!b.real && <div style={{ fontSize: 9.5, color: 'var(--faint)', marginTop: 2 }}>if the season ended today</div>}
+      {b.rounds.map((r) => {
+        const now = r.week === week;
+        return (
+          <div key={r.round} style={{ marginTop: 10, opacity: now ? 1 : 0.6 }}>
+            <div style={{ fontSize: 9, letterSpacing: '0.1em', fontWeight: now ? 700 : 400, color: now ? 'var(--you)' : 'var(--faint)' }}>{`${r.label.toUpperCase()} · WEEK ${r.week}`}</div>
+            {r.games.map((g) => (
+              <div key={g.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, alignItems: 'center', fontSize: 11.5, padding: '5px 0', borderTop: '1px solid var(--bd)', marginTop: 4 }}>
+                <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                  {side(g.home, g.winner != null && g.winner === g.home.rid)}
+                  {side(g.away, g.winner != null && g.winner === g.away.rid)}
+                </div>
+                {g.final && <span style={{ fontWeight: 700, color: 'var(--text)' }}>{g.final}</span>}
+              </div>
+            ))}
+            {r.byes.length > 0 && <div style={{ fontSize: 9.5, color: 'var(--faint)', marginTop: 4 }}>{`bye: ${r.byes.map((x) => x.text).join(' · ')}`}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function HubMatchups({ leagueId, myRoster, wide }: { leagueId: string; myRoster: number | null; wide: boolean }) {
   const [sb, setSb] = useState<Awaited<ReturnType<typeof leagueWeekScoreboard>> | null>(null);
   const [week, setWeek] = useState<number | null>(null);
   const [teams, setTeams] = useState<Record<number, TeamInfo>>({});
+  // The bracket (v0.745.0, the app's twin): the week arrows reach the playoff
+  // weeks, and a playoff week with no games yet shows the bracket.
+  const [ps, setPs] = useState<PlayoffState | null>(null);
+  const [dfltSeeds, setDfltSeeds] = useState<number[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    playoffState(leagueId).then((st) => {
+      if (!alive || !st || st.error) return;
+      setPs(st);
+      if (!st.seeds?.length && st.playoff_teams > 0) {
+        leagueDefaultSeeds(leagueId).then((d) => { if (alive && d.ok) setDfltSeeds(d.seeds ?? []); }).catch(() => {});
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [leagueId]);
   // WHICH WEEK THIS OPENS ON (v0.465.2) — core's `openWeekFrom`, the same rule
   // the matchup board uses, so the two cannot disagree about what week it is.
   // A week stays open until the first Wednesday 00:00 ET after its games are
@@ -70,9 +123,11 @@ function HubMatchups({ leagueId, myRoster, wide }: { leagueId: string; myRoster:
     const id = setInterval(load, 30000);
     return () => { alive = false; clearInterval(id); };
   }, [leagueId, week]);
-  const weeks = sb?.weeks ?? [];
+  const pWeeks = playoffWeeks(ps);
+  const weeks = [...new Set([...(sb?.weeks ?? []), ...pWeeks])].sort((a, b) => a - b);
   const at = weeks.indexOf(week ?? -1);
   const step = (d: number) => { const n = weeks[at + d]; if (n != null) setWeek(n); };
+  const planWeek = ps != null && week != null && pWeeks.includes(week) && sb?.week === week && (sb.games ?? []).length === 0;
   const nameOf = (rid: number, fallback: string | null) => teams[rid]?.team_name || fallback || `Roster ${rid}`;
   const num = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(2));
   const arrow: React.CSSProperties = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '0 4px' };
@@ -89,7 +144,8 @@ function HubMatchups({ leagueId, myRoster, wide }: { leagueId: string; myRoster:
           </div>
         )}
       </div>
-      {sb && (sb.games ?? []).length === 0 && (
+      {planWeek && ps && week != null && <HubBracketPlan ps={ps} defaultSeeds={dfltSeeds} week={week} myRoster={myRoster} />}
+      {sb && !planWeek && (sb.games ?? []).length === 0 && (
         <div className="mono" style={{ fontSize: 10.5, color: 'var(--faint)' }}>No games scheduled for this week yet.</div>
       )}
       <div style={{ display: 'grid', gap: 8, gridTemplateColumns: wide ? '1fr 1fr' : '1fr' }}>
