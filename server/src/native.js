@@ -43,7 +43,8 @@ async function sweepProgression(log) {
   // bracket, and mocks are practice rooms.
   const { data: leagues, error } = await db()
     .from('league').select('id, settings_json, sport')
-    .eq('provider', 'native').eq('kind', 'league').eq('is_mock', false);
+    // 0540: Sleeper leagues play the app's bracket too (Sleeper is rosters only).
+    .in('provider', ['native', 'sleeper']).eq('kind', 'league').eq('is_mock', false);
   if (error) { log('progression sweep', error.message); return { generated, advanced, eliminated }; }
   for (const lg of leagues ?? []) {
     // A SPORT LEAGUE (0426) plays periods from week 301; the bracket rules

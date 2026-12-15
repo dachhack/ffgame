@@ -147,7 +147,16 @@ export async function syncWeek(leagueId, week, season = config.season, playerInd
   // them: all twelve drip week-2 matchups were found 'scheduled' with their
   // finals stamped. The pairing is the conflict key, so a matchup already past
   // 'scheduled' has nothing left for Sleeper to tell us — leave it alone.
-  if (matchups.length) {
+  // THE APP RUNS THE PLAYOFFS (0540, founder: "We shouldn't be taking
+  // brackets from sleeper. All of the competition happens in our app. Sleeper
+  // is just for roster management"). From the league's playoff start the
+  // pairings are the app's bracket, not Sleeper's schedule — the rosters
+  // below still sync every week.
+  const st = leagueRow.settings_json ?? {};
+  const poTeams = Number(st.playoff_teams ?? 4);
+  const poStart = Number(st.playoff_start_week ?? 15);
+  const bracketWeek = poTeams > 0 && week >= poStart && week < 100;
+  if (matchups.length && !bracketWeek) {
     const { data: have } = await db().from('matchup')
       .select('home_roster_id, away_roster_id, status').eq('league_id', lid).eq('week', week);
     const played = new Set((have ?? []).filter((m) => m.status !== 'scheduled')
