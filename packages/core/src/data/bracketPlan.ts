@@ -39,17 +39,25 @@ export function bracketPlan(teams: number): BracketPlan | null {
   }
 }
 
+/** The last regular-season week in the start week's own hundred (0536):
+ *  board weeks 1–18 are the NFL season, 101+ preseason practice, 201+ the
+ *  college calendar, 301+ the daily sports. Anything else is ignored. */
+export function regularLast(ps: PlayoffState): number | null {
+  const r = ps.regular_last_week;
+  return r != null && Math.floor(r / 100) === Math.floor(ps.playoff_start_week / 100) ? r : null;
+}
+
 /** The week a bracket not yet built would open (0535): the start week, but
  *  never on a week that still holds regular-season games. */
 export function firstPlayoffWeek(ps: PlayoffState): number {
-  return Math.max(ps.playoff_start_week, (ps.regular_last_week ?? 0) + 1);
+  return Math.max(ps.playoff_start_week, (regularLast(ps) ?? 0) + 1);
 }
 
 /** True when the start week sits on regular-season games and no bracket
  *  exists yet: the commissioner's settings should say so. */
 export function startClashes(ps: PlayoffState): boolean {
   return ps.playoff_teams > 0 && !(ps.matchups ?? []).length
-    && ps.regular_last_week != null && ps.playoff_start_week <= ps.regular_last_week;
+    && (regularLast(ps) ?? 0) >= ps.playoff_start_week;
 }
 
 /** The week each round is played: the bracket's own games where they exist,
