@@ -4145,6 +4145,8 @@ export interface PlayoffState {
   consolation: number[];
   champion: number | null; champion_team: string | null;
   matchups: PlayoffMatchup[]; standings: StandingsRow[];
+  /** The last week with regular-season games (0535); a bracket opens after it. */
+  regular_last_week?: number | null;
 }
 /** Everything the playoff view needs (any member). */
 export const playoffState = (leagueId: string) => rpc<PlayoffState>('playoff_state', { p_league_id: leagueId });

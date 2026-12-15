@@ -39,13 +39,26 @@ export function bracketPlan(teams: number): BracketPlan | null {
   }
 }
 
+/** The week a bracket not yet built would open (0535): the start week, but
+ *  never on a week that still holds regular-season games. */
+export function firstPlayoffWeek(ps: PlayoffState): number {
+  return Math.max(ps.playoff_start_week, (ps.regular_last_week ?? 0) + 1);
+}
+
+/** True when the start week sits on regular-season games and no bracket
+ *  exists yet: the commissioner's settings should say so. */
+export function startClashes(ps: PlayoffState): boolean {
+  return ps.playoff_teams > 0 && !(ps.matchups ?? []).length
+    && ps.regular_last_week != null && ps.playoff_start_week <= ps.regular_last_week;
+}
+
 /** The week each round is played: the bracket's own games where they exist,
  *  else one week after the round before. */
 export function roundWeeks(ps: PlayoffState, plan: BracketPlan): number[] {
   const out: number[] = [];
   for (let r = 1; r <= plan.rounds; r++) {
     const own = (ps.matchups ?? []).filter((m) => m.round === r && !m.consolation).map((m) => m.week);
-    out.push(own.length ? Math.min(...own) : (r === 1 ? ps.playoff_start_week : out[r - 2] + 1));
+    out.push(own.length ? Math.min(...own) : (r === 1 ? firstPlayoffWeek(ps) : out[r - 2] + 1));
   }
   return out;
 }
@@ -54,7 +67,7 @@ export function roundWeeks(ps: PlayoffState, plan: BracketPlan): number[] {
 export function playoffWeeks(ps: PlayoffState | null | undefined): number[] {
   if (!ps || ps.error || !ps.playoff_teams || !ps.playoff_start_week) return [];
   const plan = bracketPlan(ps.playoff_teams);
-  const ws = new Set<number>(plan ? roundWeeks(ps, plan) : [ps.playoff_start_week]);
+  const ws = new Set<number>(plan ? roundWeeks(ps, plan) : [firstPlayoffWeek(ps)]);
   for (const m of ps.matchups ?? []) ws.add(m.week);
   return [...ws].sort((a, b) => a - b);
 }

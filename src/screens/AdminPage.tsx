@@ -4763,6 +4763,10 @@ export function PlayoffPanel({ leagueId }: { leagueId: string }) {
             </button>
           )}
           {st.underway && <span className="mono" style={{ ...mono, fontSize: 11.5, color: 'var(--warn)' }}>playoffs underway — settings locked</span>}
+          {/* 0535: a start week that still has regular-season games can't open the bracket. */}
+          {!st.underway && !st.generated && teams !== 0 && st.regular_last_week != null && startWeek <= st.regular_last_week && (
+            <span className="mono" style={{ ...mono, fontSize: 11.5, color: 'var(--warn)' }}>{`⚠ week ${startWeek} is regular season — start ${st.regular_last_week + 1}+`}</span>
+          )}
         </div>
         {st.playoff_teams === 0 && (
           <div className="mono" style={{ ...mono, fontSize: 11.5, color: 'var(--faint)', marginTop: 6 }}>

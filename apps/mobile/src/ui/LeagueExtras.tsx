@@ -20,7 +20,7 @@ import { InjuryNow } from './rosterGroup';
 import { LabelInfo } from './InfoChip';
 import { seedStart, seedsCustom, moveSeed } from '@drip/core/data/seeds';
 import { weekLabel } from '@drip/core/data/nflSlate';
-import { showBracket } from '@drip/core/data/bracketPlan';
+import { showBracket, startClashes } from '@drip/core/data/bracketPlan';
 import { leagueGameMode as gameModeRpc, bullseyeWeekBoard, bullseyeGlobalBoard } from '@drip/core/data/liveApi';
 
 // ── Standings: wins, points, differential ────────────────────────────────────
@@ -750,12 +750,19 @@ export function PlayoffControls({ leagueId, onChanged }: { leagueId: string; onC
                     college season or in bowl season (0375, board weeks 216+). */}
                 {(st.playoff_start_week > 200 ? [212, 213, 216, 217] : [15, 16, 17]).map((w) => {
                   const lbl = w > 215 ? `BOWL ${w - 215}` : w > 200 ? `CFB ${w - 200}` : String(w);
+                  // 0535: a week that still has regular-season games can't open the bracket.
+                  const taken = !st.generated && st.regular_last_week != null && w <= st.regular_last_week;
                   return (
-                    <Chip key={w} label={lbl} on={st.playoff_start_week === w}
+                    <Chip key={w} label={lbl} on={st.playoff_start_week === w} disabled={taken}
                       onPress={() => { tap(); void run(() => setPlayoffRules(leagueId, null, w), `playoffs start ${w > 200 ? lbl : `week ${w}`}`); }} />
                   );
                 })}
               </View>
+              {startClashes(st) && (
+                <Mono size={8.5} tone="warn" weight="700" style={{ marginTop: 4 }}>
+                  {`⚠ week ${st.playoff_start_week} is regular season — start ${(st.regular_last_week ?? 0) + 1}+`}
+                </Mono>
+              )}
               <View style={{ marginTop: 8 }}>
                 <PrimaryButton label={busy ? '…' : st.generated ? 'REGENERATE ROUND 1' : 'GENERATE THE BRACKET'}
                   disabled={busy || (custom && !why.trim())} onPress={() => {
