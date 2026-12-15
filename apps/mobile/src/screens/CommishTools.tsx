@@ -144,7 +144,8 @@ const NAV_GROUPS: { title: string; items: { id: string; label: string; nativeOnl
     // Moving, waiving and cutting players — the roster ACTIONS (renamed in
     // v0.714.0 so it isn't mistaken for ELIGIBLE PLAYERS, the pool's rules).
     { id: 'players', label: 'ROSTERS & WIRE', nativeOnly: true },
-    { id: 'playoffs', label: 'PLAYOFFS', nativeOnly: true },
+    // 0540: a Sleeper league plays the app's bracket too — not native-only.
+    { id: 'playoffs', label: 'PLAYOFFS', notContest: true },
     { id: 'dynasty', label: 'NEXT SEASON', nativeOnly: true },
     // 0502: relegation — tiers of linked leagues, rolled over together
     { id: 'ladder', label: '🪜 LADDER', nativeOnly: true },

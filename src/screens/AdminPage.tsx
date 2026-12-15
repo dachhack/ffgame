@@ -1801,7 +1801,7 @@ export function LeagueRow({ l, reload, admin = true, mine = false, defaultTab = 
       {tab === 'eligible' && l.provider === 'native' && <><CopiesPanel leagueId={l.league_id} /><TopUpPoolPanel leagueId={l.league_id} /></>}
 
       {/* the endgame: standings, bracket, champion (native leagues only) */}
-      {tab === 'playoffs' && l.provider === 'native' && <PlayoffPanel leagueId={l.league_id} />}
+      {tab === 'playoffs' && (l.provider === 'native' || l.provider === 'sleeper') && <PlayoffPanel leagueId={l.league_id} />}
 
       {/* dynasty (0182): keepers + the rollover into next season */}
       {tab === 'dynasty' && l.provider === 'native' && <DynastyPanel leagueId={l.league_id} leagueName={l.name} />}
