@@ -6,7 +6,7 @@
 import { Ev, track } from '@drip/core/analytics';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { leagueNote, leagueSignals, nativeRosters, leaguePool, matchupTeams, playoffState, leagueGameMode, leaveLeague, friendlyError, leagueContracts, chatMembers, setLeagueArchived, vampireState, feedingBell, leagueWeekScoreboard, defaultOpenWeek, leagueWriteApi, type TeamInfo, type VampireState } from '@drip/core/data/liveApi';
+import { leagueNote, leagueSignals, nativeRosters, leaguePool, matchupTeams, playoffState, leagueGameMode, leaveLeague, friendlyError, leagueContracts, chatMembers, setLeagueArchived, vampireState, feedingBell, leagueWeekScoreboard, defaultOpenWeek, leagueWriteApi, leagueDefaultSeeds, type PlayoffState, type TeamInfo, type VampireState } from '@drip/core/data/liveApi';
 import { LadderCard } from '../ui/Ladder';
 import { TiersCard } from '../ui/LeagueTiers';
 import { useTheme, alpha, MONO, fs, fsTight } from '../theme.native';
@@ -16,7 +16,8 @@ import { Overlay } from '../ui/Overlay';
 import { openPlayerCard } from '../ui/PlayerCardSheet';
 import { InjuryNow } from '../ui/rosterGroup';
 import { PushPrefs } from '../ui/SettingsModal';
-import { Standings, Playoffs, GuillotineCard, VampireCard, DartsBoard } from '../ui/LeagueExtras';
+import { Standings, Playoffs, GuillotineCard, VampireCard, DartsBoard, BracketPlanCard } from '../ui/LeagueExtras';
+import { playoffWeeks } from '@drip/core/data/bracketPlan';
 import { ScoringView, RosterRulesView, RegisterView, RecruitView, ApiKeysView } from '../ui/LeagueInfo';
 import { LeagueHistoryView } from '../ui/LeagueHistory';
 import { useLeagueScroll } from '../ui/scrollChrome';
@@ -119,6 +120,21 @@ export function LeagueHome(props: {
   const [sb, setSb] = useState<Awaited<ReturnType<typeof leagueWeekScoreboard>> | null>(null);
   const [week, setWeek] = useState<number | null>(null);
   const [teams, setTeams] = useState<Record<number, TeamInfo>>({});
+  /** The bracket (v0.745.0): the week arrows reach the playoff weeks, and a
+   *  playoff week with no games yet shows the bracket, real or projected. */
+  const [ps, setPs] = useState<PlayoffState | null>(null);
+  const [dfltSeeds, setDfltSeeds] = useState<number[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    playoffState(leagueId).then((st) => {
+      if (!alive || !st || st.error) return;
+      setPs(st);
+      if (!st.seeds?.length && st.playoff_teams > 0) {
+        leagueDefaultSeeds(leagueId).then((d) => { if (alive && d.ok) setDfltSeeds(d.seeds ?? []); }).catch(() => {});
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [leagueId]);
   const [activityOpen, setActivityOpen] = useState(false);
 
   // WHICH WEEK THIS OPENS ON (v0.465.2). Founder: "We should move default
@@ -156,8 +172,11 @@ export function LeagueHome(props: {
     return () => { alive = false; clearInterval(id); };
   }, [leagueId, week]);
 
-  const weeks = sb?.weeks ?? [];
+  const pWeeks = playoffWeeks(ps);
+  const weeks = [...new Set([...(sb?.weeks ?? []), ...pWeeks])].sort((a, b) => a - b);
   const at = weeks.indexOf(week ?? -1);
+  /** A playoff week whose games aren't built yet: the bracket stands in. */
+  const planWeek = ps != null && week != null && pWeeks.includes(week) && sb?.week === week && (sb.games ?? []).length === 0;
   const step = (d: number) => { const n = weeks[at + d]; if (n != null) { tap(); setWeek(n); } };
   const nameOf = (rid: number, fallback: string | null) => teams[rid]?.team_name || fallback || `Roster ${rid}`;
   const num = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(2));
@@ -189,7 +208,8 @@ export function LeagueHome(props: {
           </Pressable>
         </View>
       ) : undefined} />
-      {sb && (sb.games ?? []).length === 0 && (
+      {planWeek && ps && week != null && <BracketPlanCard ps={ps} defaultSeeds={dfltSeeds} week={week} myRoster={rosterId} />}
+      {sb && !planWeek && (sb.games ?? []).length === 0 && (
         <Mono size={9.5} tone="faint" style={{ lineHeight: 14 }}>No games scheduled for this week yet.</Mono>
       )}
       {(sb?.games ?? []).map((g) => {

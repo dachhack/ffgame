@@ -20,6 +20,7 @@ import { InjuryNow } from './rosterGroup';
 import { LabelInfo } from './InfoChip';
 import { seedStart, seedsCustom, moveSeed } from '@drip/core/data/seeds';
 import { weekLabel } from '@drip/core/data/nflSlate';
+import { showBracket } from '@drip/core/data/bracketPlan';
 import { leagueGameMode as gameModeRpc, bullseyeWeekBoard, bullseyeGlobalBoard } from '@drip/core/data/liveApi';
 
 // ── Standings: wins, points, differential ────────────────────────────────────
@@ -872,6 +873,52 @@ export function Playoffs({ leagueId, hideEmpty }: { leagueId: string; hideEmpty?
         </View>
       ))}
     </Card>
+  );
+}
+
+// ── The bracket for a playoff week with no games yet (v0.745.0, founder) ────
+// Stepping the LEAGUE tab's matchups into a playoff week shows the whole
+// bracket, that week's round lit: the real one once it's built (later rounds
+// read "winner of #4 v #5" until those games finish), else the bracket if the
+// season ended today.
+export function BracketPlanCard({ ps, defaultSeeds, week, myRoster }: {
+  ps: PlayoffState; defaultSeeds: number[] | null; week: number; myRoster: number | null;
+}) {
+  const t = useTheme();
+  const nameOf = (rid: number) => ps.standings.find((s) => s.roster_id === rid)?.team ?? `Roster ${rid}`;
+  const b = showBracket(ps, defaultSeeds, nameOf);
+  if (!b) return <Mono size={9.5} tone="faint" style={{ marginTop: 8 }}>Playoffs — the bracket shows here once the seeds are known.</Mono>;
+  const sideText = (x: { rid: number | null; text: string }, won: boolean) => (
+    <Text numberOfLines={1} style={{ fontSize: fs(12), fontWeight: won || x.rid === myRoster ? '700' : '500',
+      color: x.rid != null && x.rid === myRoster ? t.you : x.rid == null ? t.faint : t.text }}>{x.text}</Text>
+  );
+  return (
+    <View style={{ borderWidth: StyleSheet.hairlineWidth, borderColor: t.bd, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginTop: 8 }}>
+      <Mono size={9} tone={b.real ? 'you' : 'dim'} weight="700" track={0.12}>{b.real ? 'PLAYOFF BRACKET' : 'PROJECTED BRACKET'}</Mono>
+      {!b.real && <Mono size={8.5} tone="faint" style={{ marginTop: 2 }}>if the season ended today</Mono>}
+      {b.rounds.map((r) => {
+        const now = r.week === week;
+        return (
+          <View key={r.round} style={{ marginTop: 10, opacity: now ? 1 : 0.6 }}>
+            <Mono size={8.5} tone={now ? 'you' : 'faint'} weight={now ? '700' : '400'} track={0.1}>
+              {`${r.label.toUpperCase()} · WEEK ${r.week}`}
+            </Mono>
+            {r.games.map((g) => (
+              <View key={g.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.bd, marginTop: 4 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  {sideText(g.home, g.winner != null && g.winner === g.home.rid)}
+                  {sideText(g.away, g.winner != null && g.winner === g.away.rid)}
+                </View>
+                {g.final && <Mono size={9.5} weight="700">{g.final}</Mono>}
+              </View>
+            ))}
+            {r.byes.length > 0 && (
+              <Mono size={8.5} tone="faint" style={{ marginTop: 4 }}>{`bye: ${r.byes.map((x) => x.text).join(' · ')}`}</Mono>
+            )}
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
