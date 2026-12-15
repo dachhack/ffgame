@@ -232,6 +232,9 @@ export function LeagueHome(props: {
           is one tap to learn where you are in your own league. */}
       {/* 💍 Tuesday's weddings (v0.653.0) — renders nothing elsewhere. */}
       {/* the shotgun wedding card left this page (v0.706.0): the vows are the two teams' and the commissioner's, on My Team › Trades */}
+      {/* 🏆 The bracket rides ABOVE the table once it exists (v0.743.0, founder):
+          come playoff time it is the question, and the 🏆 sheet was a tile away. */}
+      <Playoffs leagueId={leagueId} hideEmpty />
       <Section title="Standings" />
       <GuillotineCard leagueId={leagueId} myRoster={rosterId} />
       <VampireCard leagueId={leagueId} myRoster={rosterId} isCommish={commish} />

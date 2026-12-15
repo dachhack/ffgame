@@ -813,7 +813,10 @@ export function PlayoffControls({ leagueId, onChanged }: { leagueId: string; onC
 }
 
 // ── Playoffs: the bracket (view only — the levers live in ⚑ League settings) ──
-export function Playoffs({ leagueId }: { leagueId: string }) {
+// `hideEmpty` (v0.743.0): the LEAGUE tab carries the card above the standings
+// table, where a "No bracket yet" line would sit there all regular season —
+// so there it shows only once a bracket (or a champion) exists.
+export function Playoffs({ leagueId, hideEmpty }: { leagueId: string; hideEmpty?: boolean }) {
   const t = useTheme();
   const [st, setSt] = useState<PlayoffState | null>(null);
 
@@ -825,6 +828,7 @@ export function Playoffs({ leagueId }: { leagueId: string }) {
   // 0246: a league that plays no playoffs shows no playoff card. A line saying
   // "there is no bracket" is the same nothing, with a heading on it.
   if (st.playoff_teams === 0) return null;
+  if (hideEmpty && st.matchups.length === 0 && st.champion == null) return null;
   const teamOf = (rid: number) => st.standings.find((s) => s.roster_id === rid)?.team ?? `Roster ${rid}`;
   const seedOf = (rid: number) => {
     const i = (st.seeds ?? []).indexOf(rid);
