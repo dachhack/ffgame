@@ -1,3 +1,4 @@
+import { regularLast } from '@drip/core/data/bracketPlan';
 import { useEffect, useRef, useState } from 'react';
 import { pickRoundLabel } from '@drip/core/data/devyDraft';
 import { devyLegParts } from '@drip/core/data/devyShares';
@@ -4764,8 +4765,8 @@ export function PlayoffPanel({ leagueId }: { leagueId: string }) {
           )}
           {st.underway && <span className="mono" style={{ ...mono, fontSize: 11.5, color: 'var(--warn)' }}>playoffs underway — settings locked</span>}
           {/* 0535: a start week that still has regular-season games can't open the bracket. */}
-          {!st.underway && !st.generated && teams !== 0 && st.regular_last_week != null && startWeek <= st.regular_last_week && (
-            <span className="mono" style={{ ...mono, fontSize: 11.5, color: 'var(--warn)' }}>{`⚠ week ${startWeek} is regular season — start ${st.regular_last_week + 1}+`}</span>
+          {!st.underway && !st.generated && teams !== 0 && (regularLast({ ...st, playoff_start_week: startWeek }) ?? 0) >= startWeek && (
+            <span className="mono" style={{ ...mono, fontSize: 11.5, color: 'var(--warn)' }}>{`⚠ week ${startWeek} is regular season — start ${(regularLast({ ...st, playoff_start_week: startWeek }) ?? 0) + 1}+`}</span>
           )}
         </div>
         {st.playoff_teams === 0 && (

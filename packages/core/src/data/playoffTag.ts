@@ -36,7 +36,9 @@ export function playoffTagFor(ps: PlayoffState | null | undefined, matchupId: st
  *  when the bracket (or the consolation ladder) has a game for it. */
 export function lastWeekFor(ps: PlayoffState | null | undefined, seat: number | null | undefined): number | null {
   if (!ps?.playoff_start_week) return null;
-  let last = Math.max(1, ps.playoff_start_week - 1, ps.regular_last_week ?? 0);
+  const reg = ps.regular_last_week;   // only within the start week's hundred (0536)
+  let last = Math.max(1, ps.playoff_start_week - 1,
+    reg != null && Math.floor(reg / 100) === Math.floor(ps.playoff_start_week / 100) ? reg : 0);
   for (const m of ps.matchups ?? []) if (m.home === seat || m.away === seat) last = Math.max(last, m.week);
   return last;
 }
