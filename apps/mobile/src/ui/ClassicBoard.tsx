@@ -44,6 +44,8 @@ import {
   nativeRosters, loadLiveInjuries, ensureTeamByes, byeTag, playoffState, loadTeamOverrides, loadDepthChart,
   vampireState, feedingBell, bittenNotice, type VampireState,
 } from '@drip/core/data/liveApi';
+import type { PlayoffState } from '@drip/core/data/liveApi';
+import { playoffTagFor, lastWeekFor } from '@drip/core/data/playoffTag';
 import { boardStashSets, boardHeldBy, heldNow, boardOffRoster } from '@drip/core/data/copies';
 import { useTheme, MONO, fsTight } from '../theme.native';
 import { tap, commit } from './feedback';
@@ -520,6 +522,8 @@ export function ClassicBoard({ userId, leagueId, rosterId, variant = 'match', fa
   const [weekWanted, setWeekWantedRaw] = useState<number | null>(() => rememberedWeek(leagueId));
   const setWeekWanted = (w: number | null) => { rememberWeek(leagueId, w); setWeekWantedRaw(w); };
   const [lastRegWeek, setLastRegWeek] = useState<number | null>(null);
+  /** The bracket (v0.744.0): labels a playoff game and lets the stepper reach it. */
+  const [playoffs, setPlayoffs] = useState<PlayoffState | null>(null);
   // ── EVERY MATCHUP IN THE LEAGUE (v0.424.0, founder: "a chip that goes to
   //    the next matchup for that week") ─────────────────────────────────────
   // `viewRid` is the seat on the LEFT of the board; null is mine. Everything
@@ -666,8 +670,11 @@ export function ClassicBoard({ userId, leagueId, rosterId, variant = 'match', fa
         ensureTeamByes().then((ok) => { if (ok) setInjuryVer((v) => v + 1); }).catch(() => {});
         // The last regular-season week, for the stepper's far end.
         leagueTestLiveAt(leagueId).then(setTestLive).catch(() => setTestLive(null));
+        // v0.744.0: …or later, to this seat's last bracket / consolation game.
         playoffState(leagueId).then((ps) => {
-          if (ps?.playoff_start_week) setLastRegWeek(Math.max(1, ps.playoff_start_week - 1));
+          setPlayoffs(ps ?? null);
+          const last = lastWeekFor(ps, seat);
+          if (last != null) setLastRegWeek(last);
         }).catch(() => {});
         liveSlate(m.week, String(LIVE_SEASON)).then((sl) => {
           setSlate(sl);
@@ -1843,6 +1850,18 @@ export function ClassicBoard({ userId, leagueId, rosterId, variant = 'match', fa
         </Pressable>
       )}
 
+      {/* 🏆 A PLAYOFF GAME SAYS SO (v0.744.0, founder) — the round, or that it
+          plays for final ranking, above the scoreboard. */}
+      {(() => {
+        const tag = byeWeek == null && matchup ? playoffTagFor(playoffs, matchup.id) : null;
+        if (!tag) return null;
+        return (
+          <View style={{ marginBottom: 9, borderWidth: 1, borderColor: tag.title_track ? t.you : t.bd, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, alignItems: 'center', gap: 2 }}>
+            <Mono size={11} tone={tag.title_track ? 'you' : 'dim'} weight="700" track={0.1}>{tag.title}</Mono>
+            <Mono size={8.5} tone="faint">{tag.sub}</Mono>
+          </View>
+        );
+      })()}
       {/* ── SCOREBOARD (v0.229.0) ─────────────────────────────────────────
           The web board's header, in RN. Pre-lock the projection half stays
           hidden: nothing has happened, so a win % would be asserting

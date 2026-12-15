@@ -23,7 +23,7 @@ import {
   myMatchup, defaultOpenWeek, matchupTeams, leagueNote, leagueSignals, nativeRosters, leaguePool, playoffState, leagueGameMode, leagueContracts, chatMembers,
   leaveLeague, friendlyError, leagueTypeLine, vampireState, feedingBell, guillotineState,
   leagueWeekScoreboard, leagueStandings, leagueWriteApi,
-  type Enrollment, type LiveMatchup, type TeamInfo, type VampireState, type StandingsRow,
+  type Enrollment, type LiveMatchup, type TeamInfo, type VampireState, type StandingsRow, type PlayoffState,
 } from '@drip/core/data/liveApi';
 import { ShotgunWeddingCard } from './ShotgunWeddingCard';
 import { VampirePanel } from './VampirePanel';
@@ -233,6 +233,51 @@ function HubStandings({ leagueId, myRoster, onFull }: { leagueId: string; myRost
           </tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+/** 🏆 The playoff bracket, above the standings (v0.743.0, founder) — the app's
+ *  LEAGUE tab carries the same card in the same place. It shows only once a
+ *  bracket (or a champion) exists: all regular season it would just say "not
+ *  yet". The full results page behind "every pairing →" still has it all. */
+function HubPlayoffs({ leagueId, myRoster }: { leagueId: string; myRoster: number | null }) {
+  const [st, setSt] = useState<PlayoffState | null>(null);
+  useEffect(() => { playoffState(leagueId).then(setSt).catch(() => {}); }, [leagueId]);
+  if (!st || st.error || st.playoff_teams === 0) return null;
+  if (st.matchups.length === 0 && st.champion == null) return null;
+  const teamOf = (rid: number) => st.standings.find((s) => s.roster_id === rid)?.team ?? `Roster ${rid}`;
+  const seedOf = (rid: number) => { const i = (st.seeds ?? []).indexOf(rid); return i >= 0 ? `#${i + 1} ` : ''; };
+  const rounds = [...new Set(st.matchups.map((m) => m.round))].sort((a, b) => a - b);
+  const side = (rid: number, won: boolean) => (
+    <span style={{ fontWeight: won || rid === myRoster ? 700 : 400, color: rid === myRoster ? 'var(--you)' : 'var(--text)' }}>
+      {`${seedOf(rid)}${teamOf(rid)}`}
+    </span>
+  );
+  return (
+    <div style={{ marginTop: 22 }}>
+      <div className="grotesk" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>Playoffs</div>
+      {st.champion != null && (
+        <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--you)', marginBottom: 6 }}>
+          {`🏆 ${st.champion_team ?? teamOf(st.champion)} — league champion`}
+        </div>
+      )}
+      {rounds.map((round) => (
+        <div key={round} style={{ marginTop: 6 }}>
+          <div className="mono" style={{ fontSize: 9, letterSpacing: '0.1em', color: 'var(--faint)' }}>{`ROUND ${round}`}</div>
+          {st.matchups.filter((m) => m.round === round).map((m) => (
+            <div key={m.id} className="mono" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, fontSize: 11, padding: '5px 0', borderTop: '1px solid var(--bd)' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {side(m.home, m.winner === m.home)}<span style={{ color: 'var(--dim)' }}>{' vs '}</span>{side(m.away, m.winner === m.away)}
+                {(m.label || m.consolation) && <span style={{ color: 'var(--faint)' }}>{` · ${m.consolation ? 'consolation' : m.label}`}</span>}
+              </span>
+              <span style={{ textAlign: 'right', fontWeight: 700, color: m.home_final != null ? 'var(--text)' : m.status === 'live' ? 'var(--you)' : 'var(--faint)' }}>
+                {m.home_final != null && m.away_final != null ? `${Number(m.home_final).toFixed(1)}–${Number(m.away_final).toFixed(1)}` : m.status.toUpperCase()}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -560,6 +605,7 @@ export function LeagueHubPage({ e, card, commish, userId, viewAsLabel, onBack, o
           thing on the page with a deadline today. Renders nothing elsewhere. */}
       {native && <div style={{ marginTop: 14 }}><ShotgunWeddingCard leagueId={e.league_id} /></div>}
       <HubMatchups leagueId={e.league_id} myRoster={e.sleeper_roster_id ?? null} wide={wide} />
+      <HubPlayoffs leagueId={e.league_id} myRoster={e.sleeper_roster_id ?? null} />
       <HubStandings leagueId={e.league_id} myRoster={e.sleeper_roster_id ?? null} onFull={onResults} />
       <LadderCard leagueId={e.league_id} />
       <TiersCard leagueId={e.league_id} myRoster={e.sleeper_roster_id ?? null} />
