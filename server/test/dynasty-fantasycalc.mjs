@@ -1,7 +1,7 @@
 // FantasyCalc's board while StatHead is dark (v0.749.0). Run from server/:
 // `npx tsx test/dynasty-fantasycalc.mjs`.
 import assert from 'node:assert/strict';
-import { fcPickLabels, fcRows } from '../src/poll/dynasty.js';
+import { fcPickLabels, fcRows, statheadBoardStale } from '../src/poll/dynasty.js';
 
 assert.deepEqual(fcPickLabels('2027 1st (Early)'), ['2027 Early 1st']);
 assert.deepEqual(fcPickLabels('2027 3rd (Mid)'), ['2027 Mid 3rd']);
@@ -33,3 +33,10 @@ assert.deepEqual(rows.filter((r) => r.label?.startsWith('2028')).map((r) => [r.l
   [['2028 Early 1st', 2234], ['2028 Mid 1st', 2234], ['2028 Late 1st', 2234]]);
 assert.equal(rows.length, 6);                          // no-id player and 2027's untiered 1st left out
 console.log('fantasycalc rows: ok');
+
+// A StatHead build more than eight days old is not put back on the board.
+const now = Date.parse('2026-12-18T01:00:00Z');
+assert.equal(statheadBoardStale('2026-11-18T18:54:19.453Z', now), true);
+assert.equal(statheadBoardStale('2026-12-15T00:00:00Z', now), false);
+assert.equal(statheadBoardStale(null, now), false);
+console.log('stathead board staleness: ok');
