@@ -102,12 +102,109 @@ export function dynRows(ktc, snap, xwalk, playerIndex) {
 // career; it does not move on a Tuesday, and the upstream board is not
 // rebuilt daily either. Env-tunable like every other cadence here.
 const EVERY_MS = Number(process.env.DYN_POLL_MS || 7 * 86400000);
+
+// ── FANTASYCALC, WHILE STATHEAD IS DARK (v0.749.0) ───────────────────────
+// stathead.app no longer serves the KTC file, the rescale or the crosswalk
+// (404 since GitHub disabled the repository), so the board went stale and,
+// past ten days (dyn_board_is_fresh), every screen fell back to the August
+// bake. The board's values were already ON FantasyCalc's scale (KTC rescaled
+// to it, above), and FantasyCalc publishes its own values free, keyed by
+// sleeper id — no name resolution at all. Two reads: 1QB and superflex,
+// 12 teams, PPR. Used only when the StatHead files cannot be.
+const FC_URL = (qbs) => `https://api.fantasycalc.com/values/current?isDynasty=true&numQbs=${qbs}&numTeams=12&ppr=1`;
+const FC_TIER = { Early: 'Early', Mid: 'Mid', Late: 'Late' };
+/** PURE. FantasyCalc's pick name → the market labels pickValues2026 reads
+ *  ("2027 1st (Early)" → ["2027 Early 1st"]). A pick with no tier
+ *  ("2028 1st") is how FantasyCalc prices a year whose order nobody can
+ *  guess: it answers all three tiers, unless that year's round also comes
+ *  tiered (2027), when it answers none. `tiered` is the set of "year round"
+ *  pairs that come tiered. */
+export function fcPickLabels(name, tiered = new Set()) {
+  const m = /^(\d{4}) (\d+(?:st|nd|rd|th))(?: \((Early|Mid|Late)\))?$/.exec(String(name ?? '').trim());
+  if (!m) return [];
+  if (m[3]) return [`${m[1]} ${FC_TIER[m[3]]} ${m[2]}`];
+  if (tiered.has(`${m[1]} ${m[2]}`)) return [];
+  return ['Early', 'Mid', 'Late'].map((t) => `${m[1]} ${t} ${m[2]}`);
+}
+const tieredPairs = (lists) => new Set(lists.flat().map((e) => /^(\d{4}) (\d+(?:st|nd|rd|th)) \(/.exec(String(e?.player?.name ?? ''))).filter(Boolean).map((m) => `${m[1]} ${m[2]}`));
+/** PURE. Both formats' lists → upsert_dyn_board rows. */
+export function fcRows(oneQb, superflex, playerIndex = null) {
+  const by = new Map();
+  const tiered = tieredPairs([oneQb ?? [], superflex ?? []]);
+  const add = (list, col) => {
+    for (const e of list ?? []) {
+      const p = e?.player ?? {};
+      const v = Number(e?.value);
+      if (!Number.isFinite(v)) continue;
+      if (p.position === 'PICK') {
+        for (const label of fcPickLabels(p.name, tiered)) {
+          const key = `pick:${label}`;
+          const row = by.get(key) ?? { key, kind: 'pick', label, v1qb: null, vsf: null, source: 'fantasycalc' };
+          row[col] = Math.round(v);
+          by.set(key, row);
+        }
+        continue;
+      }
+      let key; let row;
+      {
+        if (!p.sleeperId) continue;
+        key = String(p.sleeperId);
+        row = by.get(key) ?? {
+          key, kind: 'player', sleeper_id: key,
+          slug: playerIndex?.sleeper?.(key)?.slug ?? null, v1qb: null, vsf: null, source: 'fantasycalc',
+        };
+      }
+      row[col] = Math.round(v);
+      by.set(key, row);
+    }
+  };
+  add(oneQb, 'v1qb');
+  add(superflex, 'vsf');
+  return [...by.values()];
+}
+async function fantasyCalcRows(playerIndex) {
+  const get = async (qbs) => {
+    const res = await fetch(FC_URL(qbs), { headers: { accept: 'application/json' } });
+    if (!res.ok) throw new Error(`fantasycalc ${qbs}qb ${res.status}`);
+    const j = await res.json();
+    if (!Array.isArray(j)) throw new Error(`fantasycalc ${qbs}qb: not a list`);
+    return j;
+  };
+  const [a, b] = await Promise.all([get(1), get(2)]);
+  return fcRows(a, b, playerIndex);
+}
 const CHUNK = 400;
 let last = 0;
 
 export async function sweepDynasty(playerIndex, log = () => {}) {
   if (Date.now() - last < EVERY_MS) return { rows: 0 };
   last = Date.now();
+  const r = await sweepStatheadDynasty(playerIndex, log);
+  if (r.rows || !(r.error || r.skipped)) return r;
+  // StatHead's files can't be used: FantasyCalc's own board (v0.749.0).
+  try {
+    const rows = await fantasyCalcRows(playerIndex);
+    if (rows.length < 200) return { ...r, fantasycalc: `only ${rows.length} rows, kept the board` };
+    const w = await writeBoard(rows, new Date().toISOString(), log);
+    log(`dynasty: ${w.rows} values from FantasyCalc (StatHead: ${r.error ?? r.skipped})`);
+    return { ...w, source: 'fantasycalc' };
+  } catch (e) { log('dynasty fantasycalc', e.message); return { ...r, fantasycalc: e.message }; }
+}
+
+async function writeBoard(rows, stamp, log) {
+  let wrote = 0;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const { data, error } = await db().rpc('upsert_dyn_board', {
+      p_rows: rows.slice(i, i + CHUNK), p_fetched_at: stamp, p_prune: i + CHUNK >= rows.length,
+    });
+    if (error) { log('dynasty upsert', error.message); return { rows: wrote, error: error.message }; }
+    wrote += Number(data?.rows ?? 0);
+  }
+  const players = rows.filter((x) => x.kind === 'player');
+  return { rows: wrote, players: players.length, picks: rows.length - players.length, placed: players.filter((x) => x.slug).length, stamp };
+}
+
+async function sweepStatheadDynasty(playerIndex, log) {
   let ktc; let snap; let xwalk;
   try {
     const get = async (p) => {
