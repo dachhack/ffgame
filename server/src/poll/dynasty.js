@@ -204,6 +204,14 @@ async function writeBoard(rows, stamp, log) {
   return { rows: wrote, players: players.length, picks: rows.length - players.length, placed: players.filter((x) => x.slug).length, stamp };
 }
 
+const STALE_DAYS = Number(process.env.DYN_STALE_DAYS || 8);
+/** PURE. Is a StatHead build stamp too old to put on the board? An unknown
+ *  stamp is not (the never-backwards check still guards it). */
+export function statheadBoardStale(stamp, now = Date.now()) {
+  const t = Date.parse(stamp ?? '');
+  return Number.isFinite(t) && now - t > STALE_DAYS * 86400000;
+}
+
 async function sweepStatheadDynasty(playerIndex, log) {
   let ktc; let snap; let xwalk;
   try {
@@ -217,6 +225,12 @@ async function sweepStatheadDynasty(playerIndex, log) {
     ]);
   } catch (e) { log('dynasty', e.message); return { rows: 0, error: e.message }; }
 
+  // TOO OLD TO SERVE (v0.749.1): stathead.app still answers with the Nov 18
+  // build, which the screens stop trusting at ten days (dyn_board_is_fresh).
+  // Rewriting it would keep the board stale AND keep FantasyCalc out.
+  if (statheadBoardStale(snap?.generatedAt)) {
+    return { rows: 0, skipped: `values from ${snap.generatedAt} are more than ${STALE_DAYS} days old` };
+  }
   const held = await olderThanHeld('dyn_board', snap?.generatedAt);   // never backwards (v0.742.0)
   if (held) return { rows: 0, skipped: `values ${snap.generatedAt} are older than the ones held (${held})` };
   const rows = dynRows(ktc, snap, xwalk, playerIndex);
