@@ -33,6 +33,7 @@ import { db } from '../supabase.js';
 import { statheadDataUrl, olderThanHeld } from '../statheadData.js';
 import { setLiveProjRate } from '../../../packages/core/src/engine/projScoring.ts';
 import { TeamMap } from '../../../packages/core/src/data/teamCodes.ts';
+import { sleeperBoard, sleeperWeekRows, sleeperSeasonRows } from './sleeperProj.js';
 
 // ── StatHead: one public JSON, rebuilt about every two hours ─────────────
 // The same file the `stathead` Python client reads (public/data/weekly-
@@ -53,7 +54,10 @@ export async function statheadFeed(season) {
   const feed = await res.json();
   // Never backwards (v0.742.0): a feed older than the board Drip holds is
   // refused here, so every reader of it (weeks, season board, def-vs-pos) skips.
-  const held = await olderThanHeld('proj_board', feed?.baseGeneratedAt ?? feed?.generatedAt);
+  // v0.748.0: measured against the last StatHead build stored (the def-vs-pos
+  // table only StatHead writes), not proj_board — Sleeper writes that board
+  // now, and its newer stamp must not lock StatHead out when it returns.
+  const held = await olderThanHeld('nfl_def_vs_pos', feed?.baseGeneratedAt ?? feed?.generatedAt, 'as_of');
   if (held) throw new Error(`stathead weekly ${feed?.baseGeneratedAt ?? feed?.generatedAt} is older than the board held (${held}) — kept`);
   shCache = { season: String(season), at: Date.now(), feed };
   return feed;
@@ -314,7 +318,7 @@ async function writeWeek(season, week, rows, log) {
  *  apart (0330) and the reader picks per player, so ESPN keeps covering the
  *  men StatHead has no line for instead of being switched off wholesale. A
  *  failure on either side is logged and the other still lands. */
-export async function pollWeekProjections(season, week, log = () => {}, playerIndex = null) {
+export async function pollWeekProjections(season, week, log = () => {}, playerIndex = null, sleeper = null) {
   if (!season || !week || week >= 100) return { rows: 0, skipped: 'no week' };
   let stathead = 0;
   try {
@@ -322,6 +326,15 @@ export async function pollWeekProjections(season, week, log = () => {}, playerIn
     const rows = statheadRows(feed, week, playerIndex);
     stathead = Number((await writeWeek(season, week, rows, log)).rows ?? 0);
   } catch (e) { log('projections stathead', e.message); }
+
+  // Sleeper (v0.748.0): fresh while StatHead's files are frozen.
+  let sleeperN = 0;
+  if (sleeper?.byWeek?.[week]) {
+    try {
+      const rows = sleeperWeekRows(sleeper.byWeek[week], sleeper.rates);
+      sleeperN = Number((await writeWeek(season, week, rows, log)).rows ?? 0);
+    } catch (e) { log('projections sleeper', e.message); }
+  }
 
   let espn = 0; let espnErr = null;
   try {
@@ -337,8 +350,8 @@ export async function pollWeekProjections(season, week, log = () => {}, playerIn
     espn = Number((await writeWeek(season, week, rows, log)).rows ?? 0);
   } catch (e) { espnErr = e.message; log('projections espn', e.message); }
 
-  if (!stathead && !espn) return { rows: 0, error: espnErr ?? undefined, skipped: espnErr ? undefined : 'nothing projected' };
-  return { rows: stathead + espn, stathead, espn };
+  if (!stathead && !sleeperN && !espn) return { rows: 0, error: espnErr ?? undefined, skipped: espnErr ? undefined : 'nothing projected' };
+  return { rows: stathead + sleeperN + espn, stathead, sleeper: sleeperN, espn };
 }
 
 /** The headline feed, kept where it names players. */
@@ -382,8 +395,15 @@ export async function sweepProjections(season, weeks = [], log = () => {}, playe
   if (Date.now() - last < EVERY_MS) return { projections: 0, news: 0 };
   last = Date.now();
   let projections = 0;
-  for (const w of new Set(weeks.filter((w) => Number.isInteger(w) && w > 0 && w < 100))) {
-    const r = await pollWeekProjections(season, w, log, playerIndex);
+  const nflWeeks = [...new Set(weeks.filter((w) => Number.isInteger(w) && w > 0 && w < 100))];
+  // Sleeper: this week through week 18, read once for the sweep (v0.748.0).
+  let sleeper = null;
+  if (nflWeeks.length) {
+    try { sleeper = await sleeperBoard(season, Math.min(...nflWeeks), log); }
+    catch (e) { log('projections sleeper', e.message); }
+  }
+  for (const w of nflWeeks) {
+    const r = await pollWeekProjections(season, w, log, playerIndex, sleeper);
     projections += Number(r.rows ?? 0);
   }
   // THE SEASON BOARD (0335), out of the file the weeks just came from — so
@@ -401,7 +421,23 @@ export async function sweepProjections(season, weeks = [], log = () => {}, playe
       if (error) { log('season board', error.message); break; }
       season_rows += Number(data?.rows ?? 0);
     }
-  } catch (e) { log('season board', e.message); }
+  } catch (e) {
+    log('season board', e.message);
+    // StatHead's feed is unusable (frozen or unreachable): the board from
+    // Sleeper's rest of season instead (v0.748.0), stamped now.
+    const rows = sleeper ? sleeperSeasonRows(sleeper.rates, playerIndex) : [];
+    if (rows.length > 200) {
+      const stamp = new Date().toISOString();
+      for (let i = 0; i < rows.length; i += 900) {
+        const { data, error } = await db().rpc('upsert_proj_board', {
+          p_rows: rows.slice(i, i + 900), p_fetched_at: stamp, p_prune: i + 900 >= rows.length,
+        });
+        if (error) { log('season board (sleeper)', error.message); break; }
+        season_rows += Number(data?.rows ?? 0);
+      }
+      if (season_rows) log(`season board: ${season_rows} players from Sleeper's rest of season (StatHead unusable)`);
+    }
+  }
   // The defense-vs-position table (v0.639.1), same file, same parse.
   let def_vs_pos = 0;
   try {

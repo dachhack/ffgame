@@ -124,8 +124,10 @@ export function matchupGrade(
   defVsPos?: Record<string, Record<string, number>> | null,
 ): MatchupGrade | null {
   if (!row) return null;
-  const f = row.opp ? Number(defVsPos?.[row.opp]?.[defPos(pos)]) : NaN;
-  if (Number.isFinite(f) && f > 0) return { band: matchupBand(f), pct: Math.round((f - 1) * 100), basis: 'def' };
+  // Through normTeam (v0.748.0): Sleeper's rows say LAR where the table says
+  // LA — #1095's lesson again.
+  const byDef = opponentMatchupGrade(row.opp, pos, defVsPos);
+  if (byDef) return byDef;
   // No table entry: the week multiplier. Null when the source served none,
   // and at ZERO — that is "out", which the injury tag already says.
   const mult = row.mult == null ? NaN : Number(row.mult);
