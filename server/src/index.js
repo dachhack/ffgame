@@ -8,6 +8,7 @@
 // Run: `node src/index.js` (needs server/.env with the Supabase service key).
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
+import './fetchTimeout.js';   // v0.749.2: no outside call can hang the tick forever
 import './espnRelay.js';   // v0.741.0 (#1446): ESPN 403s the worker; relay through fantasy-proxy
 import { getState } from './sleeper.js';
 import { buildPlayerIndex } from './playerIndex.js';
@@ -1153,10 +1154,18 @@ async function main() {
   // the 8/15 Saturday windows resolved to zeros while their plays sat in the
   // database. A tick that's still running simply absorbs the next firing.
   let ticking = false, tickStartedAt = 0;
+  const TICK_HUNG_MIN = Number(process.env.TICK_HUNG_MIN || 30);
   const guardedTick = async () => {
     if (ticking) {
       const mins = Math.round((Date.now() - tickStartedAt) / 60e3);
       log(`tick skipped — previous tick still running (${mins}m, in ${tickStep})`);
+      // THE WATCHDOG (v0.749.2): a tick this long is hung, not slow (#1446,
+      // and Dec 21 → 24, week 15 never closed). Exit; Fly restarts the
+      // machine and the next boot picks the week up where it stopped.
+      if (mins >= TICK_HUNG_MIN) {
+        log(`tick hung for ${mins}m in ${tickStep} — exiting so the machine restarts`);
+        setTimeout(() => process.exit(1), 2000);
+      }
       return;
     }
     ticking = true; tickStartedAt = Date.now();
