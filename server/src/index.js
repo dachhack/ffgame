@@ -1171,8 +1171,18 @@ async function main() {
     ticking = true; tickStartedAt = Date.now();
     try { await tick(); } catch (e) { log('tick error', e.message); } finally { ticking = false; }
   };
-  await guardedTick();
+  // NOTHING AT BOOT WAITS ON ANYTHING ELSE (v0.749.3). The first tick, the
+  // devy clock, the push sweep and the true-up were each AWAITED in turn, and
+  // the weekly Sleeper sync was only started after all of them — so one slow
+  // or stuck boot step meant no rosters for the new week (Gridiron Gang's
+  // week 16, after the Dec 24 restart) and, with the first tick awaited,
+  // not even the hung-tick watchdog below was scheduled yet. Each loop now
+  // starts on its own, the roster sync first.
   setInterval(() => { void guardedTick(); }, config.playsPollMs);
+  void guardedTick();
+  log('boot: weekly sync started');
+  void syncTick().catch((e) => log('sync tick error', e.message));
+  setInterval(() => syncTick().catch((e) => log('sync tick error', e.message)), config.syncCheckMs);
 
   // Manual refresh queue (0204) — its own loop at the play cadence, so a
   // manager's button answers in ~25s without a Sleeper round trip ever landing
@@ -1187,12 +1197,12 @@ async function main() {
     if (error) log('devy launch tick', error.message);
     else if (data?.opened || data?.filled) log(`devy launches: ${data.opened ?? 0} opened, ${data.filled ?? 0} filled`);
   };
-  await launchTick().catch((e) => log('devy launch tick', e.message));
+  void launchTick().catch((e) => log('devy launch tick', e.message));
   setInterval(() => launchTick().catch((e) => log('devy launch tick', e.message)), 5 * 60_000);
 
   // App push notifications (0150): detect + deliver on a 60s sweep, its own
   // loop — a slow FCM round must never stretch a play tick.
-  await sweepPush().catch((e) => log('push sweep error', e.message));
+  void sweepPush().catch((e) => log('push sweep error', e.message));
   setInterval(() => sweepPush().catch((e) => log('push sweep error', e.message)), 60_000);
 
   // nflverse true-up (0169): QB hits + passes defended, ~a day behind the
@@ -1207,7 +1217,7 @@ async function main() {
     const r = await trueupTick(Number(config.season), weeks, playerIndex);
     if (r.rows) log(`true-up: ${r.rows} qbhit/pd rows current`);
   };
-  await trueup().catch((e) => log('true-up error', e.message));
+  void trueup().catch((e) => log('true-up error', e.message));
   setInterval(() => trueup().catch((e) => log('true-up error', e.message)), 6 * 3600e3);
 
   // THE DAILY SPORTS (v0.616.0): sport_game + game_stat_line for whatever
@@ -1287,8 +1297,6 @@ async function main() {
   // league (separate, slower loop — a 100-league sync can outlast one play
   // tick). Since 0422 the list comes from the database each pass, so this
   // runs whether or not PILOT_LEAGUE_IDS is set; an empty list is a no-op.
-  await syncTick().catch((e) => log('sync tick error', e.message));
-  setInterval(() => syncTick().catch((e) => log('sync tick error', e.message)), config.syncCheckMs);
   // Public pods (0089): deal rosters + pair matchups for the current week.
   // Own cadence. Always the REGULAR-season week — pods are a regular-season
   // product, and preseason no longer switches them off (it used to, purely
