@@ -89,6 +89,7 @@ const finalPolled = new Map();
 const FINAL_REPOLL_MS = 10 * 60_000;
 let lastSyncedWeek = null;
 let lastSyncAt = 0;
+let syncStartedAt = 0;   // v0.749.4: how long the running sync pass has been going
 let syncing = false;
 let manualSyncing = false;
 
@@ -393,7 +394,7 @@ async function syncTick() {
   const ids = await leagueIdsToSync(season);
   if (!ids.length) { lastSyncAt = now; return; }
   const week = await regularWeek(season);
-  syncing = true;
+  syncing = true; syncStartedAt = Date.now();
   try {
     const r = await syncAllLeagues(week, season, playerIndex, ids);
     const took = Date.now() - now;
@@ -1181,6 +1182,21 @@ async function main() {
   setInterval(() => { void guardedTick(); }, config.playsPollMs);
   void guardedTick();
   log('boot: weekly sync started');
+  // THE HEARTBEAT (v0.749.4). Dec 25: live scoring ran while the roster sync
+  // and the hourly projection pull both went quiet, and nothing in the log
+  // said so. Every 10 minutes, one line of where each loop stands — and the
+  // sync gets the tick's watchdog: a pass running 20 minutes is hung, so the
+  // worker exits and Fly restarts it (the boot sync then runs first).
+  const SYNC_HUNG_MIN = Number(process.env.SYNC_HUNG_MIN || 20);
+  setInterval(() => {
+    const ago = (t) => (t ? `${Math.round((Date.now() - t) / 60e3)}m ago` : 'never');
+    const syncMins = syncing ? Math.round((Date.now() - syncStartedAt) / 60e3) : 0;
+    log(`heartbeat: tick ${ticking ? `running ${Math.round((Date.now() - tickStartedAt) / 60e3)}m in ${tickStep}` : 'idle'} · last sync ${ago(lastSyncAt)} (week ${lastSyncedWeek ?? '—'})${syncing ? ` · sync running ${syncMins}m` : ''}`);
+    if (syncing && syncMins >= SYNC_HUNG_MIN) {
+      log(`sync hung for ${syncMins}m — exiting so the machine restarts`);
+      setTimeout(() => process.exit(1), 2000);
+    }
+  }, 10 * 60e3);
   void syncTick().catch((e) => log('sync tick error', e.message));
   setInterval(() => syncTick().catch((e) => log('sync tick error', e.message)), config.syncCheckMs);
 
