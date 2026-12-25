@@ -39,4 +39,9 @@ primary_region = "iad"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  # 1 GB since v0.749.5. At 512 MB the kernel killed node ~11 s into every
+  # boot (anon-rss ~340 MB, "Out of memory: Killed process … (node)"), Dec 25,
+  # and probably from Dec 21: each boot scored the live games first and died
+  # before the Sleeper roster sync and the hourly projection pull finished, so
+  # scores moved while rosters, finals and the bracket froze.
+  memory = "1gb"
