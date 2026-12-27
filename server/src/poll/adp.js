@@ -42,14 +42,16 @@ export function adpRows(feed, playerIndex) {
     const std = Number(p.adp_std);
     const sf = Number(p.adp_2qb);
     const dyn = Number(p.adp_dynasty_ppr);
-    const num = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v * 10) / 10 : null);
-    if (![ppr, half, std, sf].some((v) => Number.isFinite(v) && v > 0)) continue;
+    // 999 is Sleeper's "not priced" (its projections feed, v0.749.8).
+    const ok = (v) => Number.isFinite(v) && v > 0 && v < 999;
+    const num = (v) => (ok(v) ? Math.round(v * 10) / 10 : null);
+    if (![ppr, half, std, sf].some(ok)) continue;
     rows.push({
       sleeper_id: String(sid),
       slug: playerIndex?.sleeper(String(sid))?.slug ?? null,
       adp_ppr: num(ppr), adp_half: num(half), adp_std: num(std),
       adp_2qb: num(sf), adp_dyn: num(dyn),
-      source: 'sleeper',
+      source: feed?.source ?? 'sleeper',
     });
   }
   return rows;
@@ -60,6 +62,27 @@ export function adpRows(feed, playerIndex) {
 // a number staler than the one available. One 320KB fetch a day is cheaper
 // than remembering.
 const EVERY_MS = Number(process.env.ADP_POLL_MS || 86400000);
+
+// ── SLEEPER DIRECT, WHILE STATHEAD PUBLISHES NO ADP FILE (v0.749.8) ──────
+// `sleeper-adp-<season>.json` is gone from stathead.app (404 since late
+// November), so the board froze. Sleeper's own season projections carry the
+// same draft-room numbers under the same names (adp_ppr, adp_half_ppr,
+// adp_std, adp_2qb, adp_dynasty_ppr; 999 = not priced), keyed by sleeper id.
+// Used only when the StatHead file can't be fetched. When StatHead publishes
+// its own ADP board, read it ahead of both.
+const SLEEPER_ADP_URL = (season) => `https://api.sleeper.app/projections/nfl/${season}?season_type=regular${['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => `&position[]=${p}`).join('')}`;
+/** PURE. Sleeper's season projection rows → the feed shape adpRows reads. */
+export function sleeperAdpFeed(list, fetchedAt = new Date().toISOString()) {
+  return {
+    fetchedAt, source: 'sleeper', direct: true,
+    players: (Array.isArray(list) ? list : []).map((r) => ({ sleeper_id: r?.player_id, ...(r?.stats ?? {}) })),
+  };
+}
+async function sleeperFeed(season) {
+  const res = await fetch(SLEEPER_ADP_URL(season), { headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`sleeper projections ${res.status}`);
+  return sleeperAdpFeed(await res.json());
+}
 const CHUNK = 900;
 let last = 0;
 
@@ -71,9 +94,15 @@ export async function sweepAdp(season, playerIndex, log = () => {}) {
     const res = await fetch(adpUrl(season), { headers: { accept: 'application/json' } });
     if (!res.ok) throw new Error(`adp board ${res.status}`);
     feed = await res.json();
-  } catch (e) { log('adp', e.message); return { rows: 0, error: e.message }; }
+  } catch (e) {
+    try {
+      feed = await sleeperFeed(season);
+      log(`adp: StatHead file unavailable (${e.message}) — reading Sleeper's own ADP`);
+    } catch (e2) { log('adp', e.message, '·', e2.message); return { rows: 0, error: `${e.message}; ${e2.message}` }; }
+  }
 
-  const held = await olderThanHeld('adp_board', feed?.fetchedAt);   // never backwards (v0.742.0)
+  // never backwards (v0.742.0) — StatHead's file only; Sleeper's read is stamped now.
+  const held = feed.direct ? null : await olderThanHeld('adp_board', feed?.fetchedAt);
   if (held) return { rows: 0, skipped: `board ${feed.fetchedAt} is older than the one held (${held})` };
   const rows = adpRows(feed, playerIndex);
   if (!rows.length) return { rows: 0, skipped: 'nothing priced' };
@@ -90,5 +119,5 @@ export async function sweepAdp(season, playerIndex, log = () => {}) {
     wrote += Number(data?.rows ?? 0);
   }
   const placed = rows.filter((r) => r.slug).length;
-  return { rows: wrote, priced: rows.length, placed, fetchedAt: feed.fetchedAt ?? null };
+  return { rows: wrote, priced: rows.length, placed, fetchedAt: feed.fetchedAt ?? null, source: feed.source ?? 'sleeper' };
 }
