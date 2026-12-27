@@ -1,6 +1,6 @@
 # The Stathead shadow read
 
-Stathead's daily-sport feed is live (2026-10-05): `https://stathead-sports.dachhack.workers.dev`,
+Stathead's daily-sport feed is live (2026-10-05; moved 2026-12-27 to `https://stathead.app/api/sports`, AWS — the old `stathead-sports.dachhack.workers.dev` is no longer updated),
 every `/v1` route behind `Authorization: Bearer <token>`, contract in the
 stathead repo's `docs/daily-sport-service.md`. It covers NHL, MLB, NBA, WNBA,
 MLS and the Premier League: schedules by date, season calendars, box-score

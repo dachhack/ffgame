@@ -135,7 +135,10 @@ export const config = {
   // THE STATHEAD FEED (v0.633.0): the daily-sport data service, behind a
   // bearer token (a Fly secret, never in this repo). Unset = the public
   // feeds, as before; the shadow-read week compares the two.
-  statheadUrl: process.env.STATHEAD_URL || 'https://stathead-sports.dachhack.workers.dev',
+  // v0.749.6: the feed moved to AWS behind stathead.app (Dec 27); the old
+  // workers.dev address answers with data that is no longer updated and will
+  // be shut down. Same /v1 paths, and a NEW token (the old one is refused).
+  statheadUrl: process.env.STATHEAD_URL || 'https://stathead.app/api/sports',
   statheadToken: process.env.STATHEAD_TOKEN || '',
 };
 
