@@ -101,7 +101,8 @@ export function dynRows(ktc, snap, xwalk, playerIndex) {
 // WEEKLY, not daily. A dynasty value is a long-horizon opinion of a player's
 // career; it does not move on a Tuesday, and the upstream board is not
 // rebuilt daily either. Env-tunable like every other cadence here.
-const EVERY_MS = Number(process.env.DYN_POLL_MS || 7 * 86400000);
+// v0.749.7: twice a day. StatHead's own board is rebuilt daily (~09:15 UTC).
+const EVERY_MS = Number(process.env.DYN_POLL_MS || 12 * 3600000);
 
 // ── FANTASYCALC, WHILE STATHEAD IS DARK (v0.749.0) ───────────────────────
 // stathead.app no longer serves the KTC file, the rescale or the crosswalk
@@ -173,12 +174,78 @@ async function fantasyCalcRows(playerIndex) {
   const [a, b] = await Promise.all([get(1), get(2)]);
   return fcRows(a, b, playerIndex);
 }
+// ── STATHEAD'S OWN BOARD (v0.749.7) ──────────────────────────────────────
+// stathead.app/data/stathead-dynasty-values.json: StatHead's blend of
+// FantasyCalc and DynastyProcess (on FantasyCalc's scale), rebuilt daily,
+// public. Players by sleeper id (`playerID`); rookie picks are `position:
+// "RDP"` rows with a negative id, matched on their name ("2027 Early 1st",
+// already the label pickValues2026 reads). Only players BOTH markets list are
+// on it (~417), so FantasyCalc fills in everyone else.
+const SH_BOARD = 'stathead-dynasty-values.json';
+/** PURE. StatHead's board → upsert_dyn_board rows. */
+export function shRows(board, playerIndex = null) {
+  const out = [];
+  const seen = new Set();
+  const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.round(Number(v)) : null);
+  for (const e of board?.players ?? []) {
+    const v1qb = num(e?.value); const vsf = num(e?.superflexValue);
+    if (v1qb == null && vsf == null) continue;
+    if (e.position === 'RDP') {
+      const m = /^(\d{4}) (Early|Mid|Late) (\d+(?:st|nd|rd|th))$/.exec(String(e.playerName ?? '').trim());
+      if (!m) continue;
+      const label = `${m[1]} ${m[2]} ${m[3]}`;
+      const key = `pick:${label}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, kind: 'pick', label, v1qb, vsf, source: 'stathead' });
+      continue;
+    }
+    const id = Number(e?.playerID);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const key = String(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, kind: 'player', sleeper_id: key, slug: playerIndex?.sleeper?.(key)?.slug ?? null, v1qb, vsf, source: 'stathead' });
+  }
+  return out;
+}
+/** PURE. StatHead's rows first; FantasyCalc's for every player or pick
+ *  StatHead's board leaves out. */
+export function mergeBoards(primary, fill) {
+  const keys = new Set(primary.map((r) => r.key));
+  return [...primary, ...(fill ?? []).filter((r) => !keys.has(r.key))];
+}
+async function sweepStatheadBoard(playerIndex, log) {
+  let board;
+  try {
+    const res = await fetch(file(SH_BOARD), { headers: { accept: 'application/json' } });
+    if (!res.ok) throw new Error(`${SH_BOARD} ${res.status}`);
+    board = await res.json();
+  } catch (e) { return { rows: 0, error: e.message }; }
+  if (statheadBoardStale(board?.generatedAt)) {
+    return { rows: 0, skipped: `board from ${board?.generatedAt} is more than ${STALE_DAYS} days old` };
+  }
+  const rows = shRows(board, playerIndex);
+  if (rows.length < 200) return { rows: 0, skipped: `only ${rows.length} rows on StatHead's board` };
+  let fill = [];
+  try { fill = await fantasyCalcRows(playerIndex); } catch (e) { log('dynasty fantasycalc fill', e.message); }
+  const all = mergeBoards(rows, fill);
+  // Stamped with the write time, like FantasyCalc's: two sources, and the
+  // freshness check above already guards against an old StatHead build.
+  const w = await writeBoard(all, new Date().toISOString(), log);
+  log(`dynasty: ${rows.length} values from StatHead's board (built ${board.generatedAt}) + ${all.length - rows.length} from FantasyCalc`);
+  return { ...w, source: 'stathead', built: board.generatedAt, filled: all.length - rows.length };
+}
+
 const CHUNK = 400;
 let last = 0;
 
 export async function sweepDynasty(playerIndex, log = () => {}) {
   if (Date.now() - last < EVERY_MS) return { rows: 0 };
   last = Date.now();
+  const sh = await sweepStatheadBoard(playerIndex, log);
+  if (sh.rows && !sh.error) return sh;
+  if (sh.error || sh.skipped) log('dynasty: StatHead board unusable —', sh.error ?? sh.skipped);
   const r = await sweepStatheadDynasty(playerIndex, log);
   if (r.rows || !(r.error || r.skipped)) return r;
   // StatHead's files can't be used: FantasyCalc's own board (v0.749.0).
