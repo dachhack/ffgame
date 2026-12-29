@@ -1,0 +1,9 @@
+{
+  "mode": "freeze-delta",
+  "matchup": "95e6836d",
+  "week": 16,
+  "key": "mnf|0",
+  "clock": 3900,
+  "field": "coldSnap",
+  "why": "Founder, on #1482: 'for 10 game minutes, gibbs should have been accumulating drip that would have been frozen.' Preview only: moves the Cold Snap to the end of the game (3900 s, after the last snap), which is the same as no freeze, so the difference from the stored final is what the freeze took. Writes nothing."
+}
