@@ -4,6 +4,7 @@
 -- when they were last written, and every stored spot score — to set beside
 -- today's diff-week run of the same matchup. Seats and players, no members.
 \pset pager off
+set search_path = public;
 select m.week, m.status, m.home_roster_id, m.away_roster_id, m.home_final, m.away_final, m.lock_at, m.is_playoff, m.playoff_label
   from matchup m where m.id::text like '95e6836d%' and m.week = 16;
 select ms.game_window, ms.home_score, ms.away_score, ms.updated_at,

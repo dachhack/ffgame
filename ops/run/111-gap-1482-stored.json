@@ -1,0 +1,5 @@
+{
+  "mode": "query",
+  "file": "scripts/db/gap-1482-semifinal.sql",
+  "why": "Re-run of 109 (it lacked search_path). Founder: 'look into the 40 point gap in the stored score.' Read only: the Gridiron Gang week-16 semifinal's stored window totals, spot scores and write times."
+}
