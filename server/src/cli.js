@@ -970,7 +970,7 @@ async function main() {
       // different one (see restamp). But the SAME engine, run twice NOW — once
       // with the card as recorded, once re-timed — isolates that card's
       // effect: the difference between the two runs. Writes nothing.
-      const { resolveMatchup } = await import('./resolve.js');
+      const { resolveMatchup, injectWeekPlays, prefetchTick } = await import('./resolve.js');
       const { db } = await import('./supabase.js');
       const [prefix, wk] = args.filter((a) => !a.startsWith('--'));
       const opt = (n) => (args.find((a) => a.startsWith(`--${n}=`)) ?? '').slice(n.length + 3) || null;
@@ -980,10 +980,21 @@ async function main() {
       const hits = (ms ?? []).filter((m) => String(m.id).startsWith(prefix));
       if (hits.length !== 1) { console.error(`freeze-delta: ${prefix} matches ${hits.length} week-${week} matchups; refusing`); process.exitCode = 1; break; }
       const m = hits[0];
+      // THE SAME SETUP AS diff-week (v0.749.10): v0.749.9 skipped the week's
+      // real slate, so windows fell back to the baked 2025 schedule and both
+      // runs scored a different week (72.30–146.10 against a stored
+      // 51.90–106.70 that diff-week reproduces exactly).
+      const { data: lg } = await db().from('league').select('season').eq('id', m.league_id).maybeSingle();
+      const slateN = await installWeekSlate(week, String(lg?.season ?? config.season));
+      if (!slateN) { console.error(`freeze-delta: no nfl_slate rows for week ${week}; a drip re-run would not be meaningful`); process.exitCode = 1; break; }
       const idx = await buildPlayerIndex();
-      const asIs = await resolveMatchup(m, idx, undefined, { dryRun: true });
+      await injectWeekPlays(week);
+      const ctx = await prefetchTick([m], week);
+      const asIs = await resolveMatchup(m, idx, undefined, { dryRun: true, playsInjected: true, ctx });
       const tp = { field, key, clock };
-      const fixed = await resolveMatchup(m, idx, undefined, { dryRun: true, targetedPatch: tp });
+      const fixed = await resolveMatchup(m, idx, undefined, { dryRun: true, playsInjected: true, ctx, targetedPatch: tp });
+      const same = Math.abs(asIs.home - Number(m.home_final)) < 0.05 && Math.abs(asIs.away - Number(m.away_final)) < 0.05;
+      if (!same) console.log('  ⚠ the as-is run does not reproduce the stored final; treat the correction below with care');
       const f2 = (x) => Number(x ?? 0).toFixed(2);
       console.log(`freeze-delta: matchup ${prefix} · week ${week} · seats ${m.home_roster_id} v ${m.away_roster_id} · status ${m.status}${m.is_playoff ? ` · PLAYOFF ${m.playoff_label ?? ''}` : ''}`);
       console.log(`  card: ${field} at ${key}, fired by the ${tp.side} side, re-timed to ${clock}s`);
