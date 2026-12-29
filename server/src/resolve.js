@@ -499,6 +499,19 @@ export async function resolveMatchup(matchup, playerIndex, override, opts = {}) 
   let homePicks = home.picks, awayPicks = away.picks;
   let homeBuffs = home.buffs, awayBuffs = away.buffs;
   let homeTargeted = home.targeted, awayTargeted = away.targeted;
+  // A DRY-RUN "WHAT IF" (v0.749.9, #1482): opts.targetedPatch = { side, key,
+  // field, clock } re-times one live card for a preview — the freeze-delta
+  // errand scores a matchup twice, as recorded and as it should have landed,
+  // and the difference is that card's effect alone. Dry runs only.
+  if (opts.dryRun && opts.targetedPatch) {
+    const tp = opts.targetedPatch;
+    // The side is whichever already holds the card: a re-time, never a new play.
+    tp.side = homeTargeted?.[tp.field]?.[tp.key] != null ? 'home' : awayTargeted?.[tp.field]?.[tp.key] != null ? 'away' : null;
+    if (!tp.side) throw new Error(`no ${tp.field} card at ${tp.key} on either side`);
+    const cur = tp.side === 'home' ? homeTargeted : awayTargeted;
+    const next = { ...(cur ?? {}), [tp.field]: { ...((cur ?? {})[tp.field] ?? {}), [tp.key]: Number(tp.clock) } };
+    if (tp.side === 'home') homeTargeted = next; else awayTargeted = next;
+  }
 
   // Premium enforcement (docs/premium-model.md): a NON-premium matchup can't field premium
   // positions (K/DST/IDP), premium-unlock metrics, or premium power-ups. Stripped here at the

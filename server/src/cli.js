@@ -832,6 +832,9 @@ async function main() {
         if (req.season) argv.push(String(req.season));
         if (req.league) argv.push(`--league=${req.league}`);
         if (req.dry === true) argv.push('--dry');
+      } else if (req.mode === 'freeze-delta') {
+        argv.push('freeze-delta', need('matchup'), need('week'), `--key=${need('key')}`, `--clock=${need('clock')}`);
+        if (req.field) argv.push(`--field=${req.field}`);
       } else if (req.mode === 'college-sweep') {
         // v0.570.1: the worker's college sweep, now — rosters, stats, KTC's
         // devy board and the devy market prices. Writes only what the
@@ -902,7 +905,7 @@ async function main() {
         argv.push('college-report', Array.isArray(req.weeks) ? req.weeks.join(',') : need('weeks'));
         if (req.league) argv.push(`--league=${req.league}`);
       } else {
-        throw new Error(`unknown mode ${JSON.stringify(req.mode)} — diff | restamp | report | restore | refinalize | repoll | college-report | college-availability | college-sweep | declared-sweep | computer-context | computer-recard  | seal-audit | shotgun-preview | seat-wire | salary-audit | set-lineup | offboard-sweep | wire-audit`);
+        throw new Error(`unknown mode ${JSON.stringify(req.mode)} — diff | restamp | report | restore | refinalize | repoll | college-report | college-availability | college-sweep | declared-sweep | computer-context | computer-recard  | seal-audit | freeze-delta | shotgun-preview | seat-wire | salary-audit | set-lineup | offboard-sweep | wire-audit`);
       }
       console.log(`ops-run: ${argv.join(' ')}`);
       const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1], ...argv], { stdio: 'inherit' });
@@ -958,6 +961,45 @@ async function main() {
         if (up?.length) n++; else console.log('    skipped — it moved since the read');
       }
       console.log(`refinalize-week: ${dry ? 'nothing written' : `${n} matchup(s) set final`}. Scores untouched.`);
+      break;
+    }
+    case 'freeze-delta': {
+      // ▶ ONE LIVE CARD, RE-TIMED — PREVIEW (v0.749.9, #1482).
+      //   node src/cli.js freeze-delta <matchup-id-prefix> <week> --key=<win|slot> --clock=<s> [--field=coldSnap]
+      // A drip week can't be re-resolved after the fact without inventing a
+      // different one (see restamp). But the SAME engine, run twice NOW — once
+      // with the card as recorded, once re-timed — isolates that card's
+      // effect: the difference between the two runs. Writes nothing.
+      const { resolveMatchup } = await import('./resolve.js');
+      const { db } = await import('./supabase.js');
+      const [prefix, wk] = args.filter((a) => !a.startsWith('--'));
+      const opt = (n) => (args.find((a) => a.startsWith(`--${n}=`)) ?? '').slice(n.length + 3) || null;
+      const week = Number(wk); const key = opt('key'); const clock = Number(opt('clock')); const field = opt('field') ?? 'coldSnap';
+      if (!prefix || !Number.isFinite(week) || !key || !Number.isFinite(clock)) { console.error('usage: freeze-delta <matchup-prefix> <week> --key=<win|slot> --clock=<s> [--field=coldSnap]'); process.exitCode = 1; break; }
+      const { data: ms } = await db().from('matchup').select('*').eq('week', week);
+      const hits = (ms ?? []).filter((m) => String(m.id).startsWith(prefix));
+      if (hits.length !== 1) { console.error(`freeze-delta: ${prefix} matches ${hits.length} week-${week} matchups; refusing`); process.exitCode = 1; break; }
+      const m = hits[0];
+      const idx = await buildPlayerIndex();
+      const asIs = await resolveMatchup(m, idx, undefined, { dryRun: true });
+      const tp = { field, key, clock };
+      const fixed = await resolveMatchup(m, idx, undefined, { dryRun: true, targetedPatch: tp });
+      const f2 = (x) => Number(x ?? 0).toFixed(2);
+      console.log(`freeze-delta: matchup ${prefix} · week ${week} · seats ${m.home_roster_id} v ${m.away_roster_id} · status ${m.status}${m.is_playoff ? ` · PLAYOFF ${m.playoff_label ?? ''}` : ''}`);
+      console.log(`  card: ${field} at ${key}, fired by the ${tp.side} side, re-timed to ${clock}s`);
+      console.log(`  stored final:          ${f2(m.home_final)} – ${f2(m.away_final)}`);
+      console.log(`  re-resolved, as is:    ${f2(asIs.home)} – ${f2(asIs.away)}`);
+      console.log(`  re-resolved, re-timed: ${f2(fixed.home)} – ${f2(fixed.away)}`);
+      const dh = Math.round((fixed.home - asIs.home) * 100) / 100; const da = Math.round((fixed.away - asIs.away) * 100) / 100;
+      console.log(`  the card's correction: home ${dh >= 0 ? '+' : ''}${dh} · away ${da >= 0 ? '+' : ''}${da}`);
+      const nh = Number(m.home_final ?? 0) + dh; const na = Number(m.away_final ?? 0) + da;
+      console.log(`  stored final + correction: ${f2(nh)} – ${f2(na)} · winner ${Math.sign(nh - na) === Math.sign(Number(m.home_final) - Number(m.away_final)) ? 'unchanged' : 'CHANGES'}`);
+      for (const side of ['home', 'away']) {
+        const a = asIs.slots.filter((x) => x.side === side && `${x.win}|${x.slot}` === key);
+        const b = fixed.slots.filter((x) => x.side === side && `${x.win}|${x.slot}` === key);
+        if (a.length) console.log(`  ${side} spot ${key}: ${a.map((x) => `${x.slug} ${f2(x.score)}`).join(', ')} → ${b.map((x) => f2(x.score)).join(', ')}`);
+      }
+      console.log('freeze-delta: nothing written.');
       break;
     }
     case 'college-sweep': {
